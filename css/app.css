@@ -110,6 +110,23 @@ input[type=range]:disabled{opacity:.5}
 .catch-h{font-size:12.5px;color:var(--hl);font-weight:700;margin-bottom:8px}
 .catch-row{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid rgba(255,79,168,.6);background:rgba(255,255,255,.06);color:#fff;border-radius:99px;padding:8px 14px;font-size:15px;font-weight:700}
+/* 낸 점수 고치기 */
+.mine-link{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;color:#fff;font-size:14px;font-weight:700;padding:4px 2px;text-align:left}
+.mine-link span{color:var(--hl);font-size:20px;line-height:1}
+.mine-link.sep{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.14)}
+.center .fix-now{width:auto;min-height:46px;padding:0 22px;font-size:15px}
+.mine{flex:1;display:flex;flex-direction:column;gap:10px;padding:18px 0}
+.mine h2{font-family:var(--display);font-size:26px;font-weight:800}
+.mine-sub{font-size:13.5px;color:var(--text-dim);margin-bottom:4px}
+.mrow{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;text-align:left;color:#fff}
+.mrow .ball.sm{font-size:30px}
+.mr-nb{width:30px;text-align:center;color:var(--text-faint)}
+.mr-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.mr-t b{font-size:17px}
+.mr-t small{font-size:12.5px;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mr-s{font-size:13px;color:var(--text-dim);white-space:nowrap}.mr-s b{font-size:22px;color:#fff;font-variant-numeric:tabular-nums;margin-right:1px}
+.mr-go{font-size:13px;font-weight:700;color:var(--hl);border:1px solid rgba(255,79,168,.6);border-radius:99px;padding:5px 10px;white-space:nowrap}
+.who.editing .lab{color:#fff}
 .center p{font-size:15px;color:var(--text-dim);line-height:1.65}
 .big-check{width:84px;height:84px;border-radius:50%;background:var(--neon);display:flex;align-items:center;justify-content:center;font-size:42px;font-weight:900}
 .pulse{width:14px;height:14px;border-radius:50%;background:var(--neon-pink);box-shadow:0 0 0 0 rgba(228,0,127,.6);animation:pulse 1.8s infinite}

@@ -97,7 +97,7 @@
         ".read": "auth != null",
         "$pid": {
           "$uid": {
-            ".write": "auth != null && (!newData.exists() || (auth.uid === $uid && !data.exists() && newData.exists() && root.child('ev35/session/phase').val() === 'live' && root.child('ev35/session/opened').child($pid).val() === true &&root.child('ev35/presenters').child($pid).child('scored').val() !== false && root.child('ev35/raters').child($uid).child('selfPresenterId').val() !== $pid))",
+            ".write": "auth != null && (!newData.exists() || (auth.uid === $uid && newData.exists() && root.child('ev35/session/phase').val() === 'live' && root.child('ev35/session/opened').child($pid).val() === true &&root.child('ev35/presenters').child($pid).child('scored').val() !== false && root.child('ev35/raters').child($uid).child('selfPresenterId').val() !== $pid))",
             ".validate": "newData.hasChildren(['value','capability','creativity','growth','at'])",
             "value": {
               ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10 && newData.val() % 1 === 0"

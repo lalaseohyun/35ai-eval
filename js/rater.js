@@ -7,7 +7,7 @@ import { h, mount, store, ball, projLine } from './ui.js';
 import { buildRoster, matchRoster, drawState } from './roster.js';
 
 const root = document.getElementById('app');
-const S = { join: null, uid: null, me: null, session: null, presenters: null, draw: {}, online: false, submitting: false, error: null, viewKey: '', manual: null };
+const S = { join: null, uid: null, me: null, session: null, presenters: null, draw: {}, online: false, submitting: false, error: null, viewKey: '', manual: null, edit: null, mine: false, mineVals: {} };
 const K = { me: () => `ev35:me:${S.uid}`, sub: () => `ev35:sub:${S.uid}`, draft: pid => `ev35:draft:${S.uid}:${pid}` };
 let be;
 
@@ -99,15 +99,57 @@ function pending(except) {
     .sort((a, b) => (ds.by[a] ?? 99) - (ds.by[b] ?? 99));
 }
 function chips(except) {
-  const list = pending(except);
-  if (!list.length) return null;
+  const list = pending(except), mine = mineList();
+  if (!list.length && !mine.length) return null;
   return h('div', { class: 'catch' },
-    h('div', { class: 'catch-h' }, '아직 안 낸 채점'),
-    h('div', { class: 'catch-row' }, list.map(pid => h('button', { class: 'chip', onclick: () => { S.manual = pid; S.error = null; render(true); } }, S.presenters[pid].name))));
+    list.length ? [h('div', { class: 'catch-h' }, '아직 안 낸 채점'),
+      h('div', { class: 'catch-row' }, list.map(pid => h('button', { class: 'chip', onclick: () => { S.manual = pid; S.error = null; render(true); } }, S.presenters[pid].name)))] : null,
+    mine.length ? h('button', { class: `mine-link${list.length ? ' sep' : ''}`, onclick: openMine }, `내가 낸 점수 보기·고치기 (${mine.length})`, h('span', {}, '›')) : null);
+}
+
+// ── 낸 점수 고치기 (전체 발표 종료 전까지) ─────────────────────
+// 열린 발표 중 내가 이미 낸 것, 발표 순서대로
+function mineList() {
+  if (S.session?.phase !== 'live') return [];
+  const ds = DS(), sub = submittedSet();
+  return Object.keys(S.session?.opened || {})
+    .filter(pid => S.presenters?.[pid] && S.presenters[pid].scored !== false && pid !== S.me?.selfPresenterId && sub.has(pid))
+    .sort((a, b) => (ds.by[a] ?? 99) - (ds.by[b] ?? 99));
+}
+const sumOf = v => ITEMS.reduce((a, i) => a + (Number(v?.[i.key]) || 0), 0);
+async function openMine() {
+  S.mine = true; S.edit = null; S.error = null; render(true);
+  const need = mineList().filter(pid => !S.mineVals[pid]);
+  await Promise.all(need.map(async pid => { const v = await be.get(P(`scores/${pid}/${S.uid}`)).catch(() => null); if (v) S.mineVals[pid] = v; }));
+  if (need.length) render(true);
+}
+async function openEdit(pid) {
+  S.error = null;
+  const v = await be.get(P(`scores/${pid}/${S.uid}`)).catch(() => null);
+  if (!v) return toast('저장된 점수를 불러오지 못했어요. 다시 눌러 주세요.');
+  S.mineVals[pid] = v;
+  store.set(K.draft(pid), { ...Object.fromEntries(ITEMS.map(i => [i.key, Number(v[i.key]) || DEFAULT_SCORE])), comment: v.comment || '' });
+  S.edit = pid; S.mine = false; render(true);
+}
+const closeEdit = () => { if (S.edit) store.del(K.draft(S.edit)); S.edit = null; S.error = null; render(true); };
+function mineView() {
+  const ds = DS(), list = mineList();
+  return [top(), h('div', { class: 'mine' },
+    h('h2', {}, '내가 낸 점수'),
+    h('p', { class: 'mine-sub' }, '누르면 고칠 수 있어요 · 전체 발표가 끝나기 전까지'),
+    list.length ? list.map(pid => {
+      const p = S.presenters[pid], v = S.mineVals[pid], n = ds.by[pid];
+      return h('button', { class: 'card mrow', onclick: () => openEdit(pid) },
+        n ? ball(n, 'sm') : h('span', { class: 'mr-nb' }, '–'),
+        h('span', { class: 'mr-t' }, h('b', {}, p.name), p.title ? h('small', {}, `프로젝트명 : ${p.title}`) : null),
+        h('span', { class: 'mr-s' }, v ? h('b', {}, String(sumOf(v))) : '…', v ? h('small', {}, '점') : null),
+        h('span', { class: 'mr-go' }, '고치기'));
+    }) : h('p', { class: 'mine-sub' }, '아직 낸 점수가 없어요'),
+    h('button', { class: 'btn sub', onclick: () => { S.mine = false; render(true); } }, '← 돌아가기'))];
 }
 
 // ── 채점 ──────────────────────────────────────────────────
-function scoreView(pid, p, isCurrent) {
+function scoreView(pid, p, isCurrent, edit = false) {
   const draft = store.get(K.draft(pid), null) || Object.fromEntries(ITEMS.map(i => [i.key, DEFAULT_SCORE]));
   const totalEl = h('span', { class: 'n' });
   const save = () => store.set(K.draft(pid), draft);
@@ -126,20 +168,22 @@ function scoreView(pid, p, isCurrent) {
   cmt.addEventListener('input', () => { draft.comment = cmt.value; save(); });
   const n = DS().by[pid];
   const curName = S.presenters?.[S.session?.currentPresenterId]?.name;
+  const now = curName && S.session?.currentPresenterId !== pid ? ` · 지금은 ${curName} 님 발표 중` : '';
   return [top(),
-    chips(pid),
-    h('div', { class: 'who' },
-      h('div', { class: 'lab' }, n ? ball(n, 'sm') : null, isCurrent ? '지금 발표' : `놓친 채점${curName ? ` · 지금은 ${curName} 님 발표 중` : ''}`),
+    edit ? null : chips(pid),
+    h('div', { class: `who${edit ? ' editing' : ''}` },
+      h('div', { class: 'lab' }, n ? ball(n, 'sm') : null, edit ? h('b', { class: 'hl' }, '점수 고치기') : null, edit ? now : isCurrent ? '지금 발표' : `놓친 채점${now}`),
       h('div', { class: 'name' }, p.name), projLine(p.title, 'title'),
-      !isCurrent && h('button', { class: 'linkbtn', style: { padding: '6px 0' }, onclick: () => { S.manual = null; render(true); } }, '← 지금 발표로 돌아가기')),
+      edit ? h('button', { class: 'linkbtn', style: { padding: '6px 0' }, onclick: closeEdit }, '← 고치지 않고 돌아가기')
+        : !isCurrent && h('button', { class: 'linkbtn', style: { padding: '6px 0' }, onclick: () => { S.manual = null; render(true); } }, '← 지금 발표로 돌아가기')),
     h('div', { class: 'card total' }, h('span', { style: { color: 'var(--text-dim)', fontSize: '14px' } }, '합계'), totalEl),
     h('div', { class: 'items' }, items, cmt, h('div', { class: 'hint', style: { margin: '0 4px', textAlign: 'left' } }, '결과발표 때 쓴 사람 이름 없이 화면에 소개될 수 있어요')),
     h('div', { class: 'submitbar' },
-      S.error ? h('div', { class: 'hint', style: { color: '#ffb0b0' } }, S.error) : h('div', { class: 'hint' }, '시간 제한 없음 · 제출 후에는 고칠 수 없어요'),
-      h('button', { class: 'btn main', disabled: S.submitting, onclick: () => submit(pid, draft) }, S.submitting ? '보내는 중…' : '제출하기'))];
+      S.error ? h('div', { class: 'hint', style: { color: '#ffb0b0' } }, S.error) : h('div', { class: 'hint' }, edit ? '고친 점수로 바뀝니다 · 전체 발표 종료 전까지 고칠 수 있어요' : '시간 제한 없음 · 낸 뒤에도 발표 종료 전까지 고칠 수 있어요'),
+      h('button', { class: 'btn main', disabled: S.submitting, onclick: () => submit(pid, draft, edit) }, S.submitting ? '보내는 중…' : edit ? '고친 점수 저장' : '제출하기'))];
 }
 
-async function submit(pid, draft) {
+async function submit(pid, draft, edit = false) {
   if (S.submitting) return;
   S.submitting = true; S.error = null; render(true);
   const val = Object.fromEntries(ITEMS.map(i => [i.key, draft[i.key]]));
@@ -148,7 +192,12 @@ async function submit(pid, draft) {
   val.at = be.now();
   const res = await safeWrite(P(`scores/${pid}/${S.uid}`), val);
   S.submitting = false;
-  if (res.ok) { markSubmitted(pid); store.del(K.draft(pid)); if (S.manual === pid) S.manual = null; }
+  if (res.ok) {
+    markSubmitted(pid); store.del(K.draft(pid)); S.mineVals[pid] = { ...val, at: Date.now() };
+    if (S.manual === pid) S.manual = null;
+    if (edit) { S.edit = null; toast(`${S.presenters?.[pid]?.name || ''} 님 점수를 고쳤어요 (${sumOf(val)}점)`); }
+  }
+  else if (res.error === 'PERMISSION_DENIED' && edit) S.error = '채점이 닫혀 고칠 수 없어요.';
   else if (res.error === 'PERMISSION_DENIED') {
     // 이미 냈거나(다른 탭) 채점이 닫혔다
     const mine = await be.get(P(`scores/${pid}/${S.uid}`)).catch(() => null);
@@ -172,17 +221,22 @@ function render(force = false) {
   const s = S.session || {}, phase = s.phase || 'waiting', cur = s.currentPresenterId;
   const ds = DS(), myPid = S.me?.selfPresenterId, myN = myPid && ds.by[myPid];
   if (S.manual && !pending().includes(S.manual)) S.manual = null;
+  if (S.edit && !mineList().includes(S.edit)) { store.del(K.draft(S.edit)); S.edit = null; }
+  if (S.mine && phase !== 'live') S.mine = false;
   const pid = S.manual || cur, p = pid && S.presenters?.[pid];
   const sub = submittedSet();
   const pend = () => pending(pid).join(',');
   if (!S.me) { key = `join|${S.join?.step || 'name'}`; view = joinView; }
   else if (phase === 'closed') { key = 'closed'; view = () => msgView('수고하셨습니다', ['모든 발표가 끝났어요.', h('br'), '잠시 후 시상이 있습니다.'], h('div', { class: 'big-check' }, '✓')); }
   else if (phase === 'result') { key = 'result'; view = () => msgView('시상 중입니다', ['앞 화면을 봐 주세요 🎉'], h('div', { class: 'big-check' }, '★')); }
+  else if (phase === 'live' && S.edit) { key = `edit|${S.edit}|${S.submitting}|${S.error}|${cur}`; view = () => scoreView(S.edit, S.presenters[S.edit], false, true); }
+  else if (phase === 'live' && S.mine) { key = `mine|${mineList().join(',')}|${Object.keys(S.mineVals).length}`; view = mineView; }
   else if (phase === 'live' && p) {
-    if (pid === myPid) { key = `self|${pid}|${pend()}`; view = () => msgView('발표 중입니다', ['지금은 내 발표 차례예요.', h('br'), '본인 발표는 채점하지 않습니다.'], undefined, chips(pid)); }
-    else if (p.scored === false) { key = `ex|${pid}|${pend()}`; view = () => msgView('발표 중입니다', [`${p.name} 님 발표`, h('br'), '이 발표는 채점하지 않습니다.'], undefined, chips(pid)); }
-    else if (sub.has(pid)) { key = `done|${pid}|${pend()}`; view = () => msgView('제출 완료', [`${p.name} 님 채점이 저장됐어요.`, h('br'), '다음 발표가 시작되면 자동으로 열려요.'], h('div', { class: 'big-check' }, '✓'), chips(pid)); }
-    else { key = `score|${pid}|${!!S.manual}|${S.submitting}|${S.error}|${pend()}`; view = () => scoreView(pid, p, !S.manual); }
+    if (pid === myPid) { key = `self|${pid}|${pend()}|${mineList().length}`; view = () => msgView('발표 중입니다', ['지금은 내 발표 차례예요.', h('br'), '본인 발표는 채점하지 않습니다.'], undefined, chips(pid)); }
+    else if (p.scored === false) { key = `ex|${pid}|${pend()}|${mineList().length}`; view = () => msgView('발표 중입니다', [`${p.name} 님 발표`, h('br'), '이 발표는 채점하지 않습니다.'], undefined, chips(pid)); }
+    else if (sub.has(pid)) { key = `done|${pid}|${pend()}|${mineList().length}`; view = () => msgView('제출 완료', [`${p.name} 님 채점이 저장됐어요.`, h('br'), '다음 발표가 시작되면 자동으로 열려요.'], h('div', { class: 'big-check' }, '✓'),
+      [h('button', { class: 'btn sub fix-now', onclick: () => openEdit(pid) }, '방금 낸 점수 고치기'), chips(pid)]); }
+    else { key = `score|${pid}|${!!S.manual}|${S.submitting}|${S.error}|${pend()}|${mineList().length}`; view = () => scoreView(pid, p, !S.manual); }
   }
   else {
     const drawn = ds.N - ds.free.length;
