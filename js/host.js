@@ -1,25 +1,34 @@
-// host.js — ② 진행자 콘솔 (노트북. 빔에 띄우지 않는다)
+// host.js — ② 진행자 + 빔 한 화면. 노트북을 빔에 연결하고 이 화면을 띄운다.
+//   무대(16:9)가 화면 전체. 아래 발표 순서판의 이름을 누르면 그 발표가 시작되고 모든 휴대폰에 채점표가 열린다.
+//   마우스를 움직이면 오른쪽 아래 조작 막대가 나오고 2.5초 뒤 숨는다. 제출 현황·집계·시상은 [운영] 패널에서.
+//   ?view 를 붙이면 조작 없는 보기 전용 (다른 모니터용)
 import { init, safeWrite, onConnection, P, DEMO, withDemo } from './db.js';
-import { SEED_PRESENTERS, AWARDS, REVEAL_ORDER, ITEMS } from './config.js';
+import { SEED_PRESENTERS, AWARDS, REVEAL_ORDER, ITEMS, EVENT } from './config.js';
 import { aggregate, pickWinners, fmt } from './score.js';
-import { h, aiMark, mount } from './ui.js';
-import { buildRoster, circles } from './roster.js';
+import { h, mount, ball } from './ui.js';
+import { buildRoster, circles, drawState } from './roster.js';
+import { createStage, qrBox } from './stage.js';
+import { claimSlot, releaseSlot } from './draw.js';
 
-const root = document.getElementById('app');
+const VIEW = new URLSearchParams(location.search).has('view');
+const app = document.getElementById('app');
+const stageRoot = h('div', { class: 'stage-root' }), uiRoot = h('div', { class: 'ui-root' });
 const S = {
-  uid: null, authed: false, online: false,
-  session: {}, presenters: {}, raters: {}, scores: {}, presence: {},
-  selected: null, showAgg: false, awards: null, overrides: {}, editing: false, cmtSel: {}, cmtOpen: false
+  online: false, session: {}, presenters: {}, raters: {}, scores: {}, presence: {}, draw: {},
+  panel: false, qr: false, picker: null, showAgg: false, awards: null, overrides: {}, editing: false, cmtSel: {}, cmtOpen: false
 };
-let be;
+let be, stage;
 
 const phaseOf = () => S.session?.phase || 'waiting';
 const cur = () => S.session?.currentPresenterId || null;
-const locked = pid => !!S.session?.locked?.[pid];
+const opened = pid => !!S.session?.opened?.[pid];
+const DS = () => drawState(S.presenters, S.draw);
 const sortedPresenters = () => Object.entries(S.presenters || {}).sort((a, b) => (a[1].order ?? 99) - (b[1].order ?? 99));
 const subCount = pid => Object.keys(S.scores?.[pid] || {}).length;
 // 제출 기대 인원 = 입장한 사람 중 그 발표의 발표자 본인을 뺀 수 (휴대폰이 잠겨 잠시 끊겨도 포함)
 const expectedFor = pid => Object.values(S.raters || {}).filter(r => r?.name && r.selfPresenterId !== pid).length;
+// 집계·시상은 뽑은 발표 순서를 순서로 쓴다 (같은 상 안 공개 순서 · 동점 기본 순서)
+const presOrdered = () => { const by = DS().by; return Object.fromEntries(Object.entries(S.presenters || {}).map(([pid, p]) => [pid, { ...p, order: by[pid] ?? 100 + (p.order ?? 0) }])); };
 
 function toast(msg) {
   document.querySelector('.toast')?.remove();
@@ -32,29 +41,54 @@ async function write(path, value, mode = 'set') {
 }
 const setSession = patch => write('session', patch, 'update');
 
-// ── 진행 동작 ─────────────────────────────────────────────
+// ── 진행 ──────────────────────────────────────────────────
+// 이름 한 번 누르면 끝. 채점 열기·마감 버튼은 없다. 채점은 “전체 발표 종료” 전까지 열린 발표 모두에 열려 있다.
 async function startPresenter(pid) {
-  const p = S.presenters[pid];
-  if (['presenting', 'scoring'].includes(phaseOf()) && cur() && cur() !== pid) {
-    return toast(`지금 ${S.presenters[cur()]?.name} 님 발표가 진행 중입니다. 먼저 “채점 마감”을 눌러 주세요.`);
-  }
-  if (locked(pid) && !confirm(`${p.name} 님은 이미 진행하고 잠근 발표입니다.\n다시 열까요? (이미 낸 사람은 다시 낼 수 없습니다)`)) return;
-  if (await setSession({ phase: 'presenting', currentPresenterId: pid, [`locked/${pid}`]: null })) S.selected = pid;
+  if (!S.presenters[pid]) return;
+  if (pid === cur() && phaseOf() === 'live') return;
+  if (phaseOf() === 'closed' && !confirm('전체 발표를 종료한 뒤입니다. 발표를 다시 열까요?')) return;
+  if (phaseOf() === 'result') return toast('시상 중에는 발표를 바꿀 수 없습니다. 운영 패널에서 시상 모드를 끄세요.');
+  await setSession({ phase: 'live', currentPresenterId: pid, [`opened/${pid}`]: true });
 }
-const openScoring = () => setSession({ phase: 'scoring' });
-async function closeCurrent() {
-  const pid = cur(); if (!pid) return;
-  const p = S.presenters[pid];
-  const missing = p.scored === false ? 0 : Math.max(0, expectedFor(pid) - subCount(pid));
-  const msg = p.scored === false
-    ? `${p.name} 님 발표를 마칠까요?`
-    : `${p.name} 님 채점을 마감하고 잠글까요?\n\n제출 ${subCount(pid)}명${missing ? ` · 미제출 ${missing}명은 무효 처리됩니다` : ''}\n잠근 뒤에는 수정할 수 없습니다.`;
-  if (!confirm(msg)) return;
-  if (await setSession({ phase: 'waiting', currentPresenterId: null, [`locked/${pid}`]: true })) S.selected = null;
+function stepPresenter(d) {
+  const order = DS().order;
+  if (!order.length) return;
+  const i = order.indexOf(cur());
+  const next = i < 0 ? (d > 0 ? order[0] : null) : order[i + d];
+  if (next) startPresenter(next);
+  else toast(d > 0 ? '마지막 발표입니다. 끝났으면 [운영] → 전체 발표 종료' : '첫 발표입니다');
 }
 async function endAll() {
-  if (cur()) return toast('진행 중인 발표를 먼저 마감해 주세요.');
-  if (confirm('전체 발표를 종료할까요? 교육생 화면에 “수고하셨습니다”가 뜹니다.')) setSession({ phase: 'closed' });
+  const left = DS().order.filter(pid => !opened(pid)).map(pid => S.presenters[pid].name);
+  if (!confirm(`전체 발표를 종료할까요?\n휴대폰 채점이 모두 닫히고 “수고하셨습니다”가 뜹니다.${left.length ? `\n\n아직 시작하지 않은 발표: ${left.join(', ')}` : ''}`)) return;
+  setSession({ phase: 'closed' });
+}
+const reopen = () => setSession({ phase: 'live' });
+const toWaiting = () => { if (confirm('입장 화면(QR)으로 돌릴까요?\n그동안은 휴대폰 채점이 닫힙니다. 점수는 그대로입니다.')) setSession({ phase: 'waiting', currentPresenterId: null }); };
+
+// ── 발표 순서 (입구 아이패드 /draw/ 에서 뽑는다. 여기서는 빠진 사람만 대신 처리) ──
+async function drawFor(pid, n = null) {
+  const r = await claimSlot(pid, S.presenters, n);
+  if (!r.ok) toast(r.error === 'TAKEN' ? '그 번호는 이미 찼습니다' : r.error === 'FULL' ? '남은 번호가 없습니다' : `실패: ${r.error}`);
+  else toast(`${S.presenters[pid].name} → ${r.n}번`);
+}
+async function drawRest() {
+  const rest = DS().undrawn;
+  if (!rest.length || !confirm(`아직 안 뽑은 ${rest.length}명을 남은 번호에 무작위로 넣을까요?\n${rest.map(p => S.presenters[p].name).join(', ')}`)) return;
+  for (const pid of rest) { const r = await claimSlot(pid, S.presenters); if (!r.ok) return toast(`실패: ${r.error}`); }
+  toast('모두 넣었습니다');
+}
+async function unDraw(pid) {
+  const n = DS().by[pid];
+  if (n && confirm(`${S.presenters[pid].name} 님의 ${n}번을 지울까요? (다시 뽑을 수 있게)`)) { const r = await releaseSlot(pid, n); if (!r.ok) toast(`실패: ${r.error}`); }
+}
+async function resetDraw() {
+  if (!confirm('발표 순서 추첨을 모두 지울까요? 아이패드 추첨통에 공이 전부 다시 들어갑니다.')) return;
+  const st = DS(), patch = {};
+  for (let n = 1; n <= st.N; n++) patch[`slots/${n}`] = null;
+  for (const pid of Object.keys(S.presenters || {})) { patch[`by/${pid}`] = null; patch[`at/${pid}`] = null; }
+  const r = await safeWrite(P('draw'), patch, { mode: 'update', verify: false });
+  if (!r.ok) toast(`실패: ${r.error}`);
 }
 
 // ── 시상 ──────────────────────────────────────────────────
@@ -62,14 +96,14 @@ async function endAll() {
 const defaultPick = cs => [...cs.filter(c => c.length >= 6), ...cs.filter(c => c.length < 6)].slice(0, 3);
 const MAX_CMT = 4;
 function computeAwards() {
-  const rows = aggregate(S.presenters, S.scores, S.raters);
+  const rows = aggregate(presOrdered(), S.scores, S.raters);
   S.awards = { rows, picks: pickWinners(rows, S.overrides) };
   for (const a of S.awards.picks) for (const w of a.winners) {
     if (!S.cmtSel[w.pid]) S.cmtSel[w.pid] = defaultPick(w.comments);
     else S.cmtSel[w.pid] = S.cmtSel[w.pid].filter(c => w.comments.includes(c));
   }
 }
-const winnersOf = pick => [...pick.winners].sort((x, y) => x.order - y.order);   // 같은 상 안에서는 명단 순서 (순위가 드러나지 않게)
+const winnersOf = pick => [...pick.winners].sort((x, y) => x.order - y.order);   // 같은 상 안에서는 발표 순서 (순위가 드러나지 않게)
 
 function buildSlides() {
   const byKey = Object.fromEntries(S.awards.picks.map(p => [p.key, p]));
@@ -88,12 +122,12 @@ function buildSlides() {
 async function publishResult() {
   computeAwards();
   const ties = S.awards.picks.filter(p => p.tie && !p.overridden);
-  if (ties.length && !confirm(`동점이 정리되지 않은 상이 있습니다: ${ties.map(t => t.label).join(', ')}\n지금 순서(명단 번호 순)대로 게시할까요?`)) return;
+  if (ties.length && !confirm(`동점이 정리되지 않은 상이 있습니다: ${ties.map(t => t.label).join(', ')}\n지금 순서(발표 순서)대로 게시할까요?`)) return;
   const slides = buildSlides();
   const again = phaseOf() === 'result';
-  if (!confirm(`${again ? '수정한 내용으로 다시 게시할까요?' : '빔 화면을 시상 모드로 바꿀까요?'}\n\n${slides.length}장 · 점수는 나가지 않습니다.\n응원·피드백은 고른 것만 이름 없이 나갑니다.`)) return;
+  if (!confirm(`${again ? '수정한 내용으로 다시 게시할까요?' : '화면을 시상 모드로 바꿀까요?'}\n\n${slides.length}장 · 점수는 나가지 않습니다.\n응원·피드백은 고른 것만 이름 없이 나갑니다.`)) return;
   const step = again ? Math.min(S.session?.resultStep || 0, slides.length - 1) : 0;
-  if (await setSession({ phase: 'result', reveal: slides, resultStep: step })) { S.cmtOpen = false; toast('게시했습니다. “다음 →” 또는 포인터로 한 장씩 넘기세요.'); }
+  if (await setSession({ phase: 'result', reveal: slides, resultStep: step })) { S.cmtOpen = false; S.panel = false; render(); toast('시상 시작. → · PageDown · Space 로 한 장씩 넘기세요.'); }
 }
 const slideName = sl => !sl ? '' : sl.kind === 'cover' ? '표지 · 시상' : sl.kind === 'award' ? `${sl.label} 소개` : sl.kind === 'winner' ? `${sl.label} · ${sl.name}` : '마무리 · 축하합니다';
 const gotoStep = n => {
@@ -104,102 +138,122 @@ const gotoStep = n => {
 const stepResult = d => gotoStep((S.session?.resultStep || 0) + d);
 
 function downloadCSV() {
-  const rows = aggregate(S.presenters, S.scores, S.raters);
+  const pres = presOrdered(), by = DS().by;
+  const rows = aggregate(pres, S.scores, S.raters);
   const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['구분', '발표자', '제목', '평가자', ...ITEMS.map(i => i.label), '합계', '코멘트'].map(esc).join(',')];
-  for (const [pid, p] of sortedPresenters()) {
+  const lines = [['구분', '발표 순서', '발표자', '제목', '평가자', ...ITEMS.map(i => i.label), '합계', '코멘트'].map(esc).join(',')];
+  for (const [pid, p] of Object.entries(pres).sort((a, b) => a[1].order - b[1].order)) {
     for (const [uid, s] of Object.entries(S.scores?.[pid] || {})) {
       const sum = ITEMS.reduce((a, i) => a + (s[i.key] || 0), 0);
-      lines.push(['원점수', p.name, p.title, S.raters?.[uid]?.name || uid, ...ITEMS.map(i => s[i.key]), sum, s.comment || ''].map(esc).join(','));
+      lines.push(['원점수', by[pid] ?? '', p.name, p.title, S.raters?.[uid]?.name || uid, ...ITEMS.map(i => s[i.key]), sum, s.comment || ''].map(esc).join(','));
     }
   }
   lines.push('');
-  lines.push(['구분', '발표자', '제목', '평가자 수', ...ITEMS.map(i => `${i.label} 평균`), '종합(40)', '창의구현상 점수', '가치발견상 점수'].map(esc).join(','));
-  for (const r of rows) lines.push(['집계', r.name, r.title, r.n, ...ITEMS.map(i => fmt(r.avg[i.key], 3)), fmt(r.total, 3), fmt(r.creativityScore, 3), fmt(r.valueScore, 3)].map(esc).join(','));
+  lines.push(['구분', '발표 순서', '발표자', '제목', '평가자 수', ...ITEMS.map(i => `${i.label} 평균`), '종합(40)', '창의구현상 점수', '가치발견상 점수'].map(esc).join(','));
+  for (const r of rows) lines.push(['집계', by[r.pid] ?? '', r.name, r.title, r.n, ...ITEMS.map(i => fmt(r.avg[i.key], 3)), fmt(r.total, 3), fmt(r.creativityScore, 3), fmt(r.valueScore, 3)].map(esc).join(','));
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = h('a', { href: URL.createObjectURL(blob), download: `성과공유회_평가_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.csv` });
   document.body.append(a); a.click(); a.remove();
 }
 
 async function resetAll() {
-  const v = prompt('모든 점수·평가자·진행 상태를 지웁니다. 되돌릴 수 없습니다.\n계속하려면 “초기화”라고 입력하세요.');
+  const v = prompt('모든 점수·평가자·발표 순서 추첨·진행 상태를 지웁니다. 되돌릴 수 없습니다.\n계속하려면 “초기화”라고 입력하세요.');
   if (v !== '초기화') return;
-  // 규칙상 점수·평가자는 하나씩 지우는 것만 허용되므로 경로별로 null을 보낸다 (명단은 그대로)
+  // 규칙상 점수·평가자·추첨은 하나씩 지우는 것만 허용되므로 경로별로 null을 보낸다 (명단은 그대로)
   const patch = { session: { phase: 'waiting' } };
   for (const [pid, m] of Object.entries(S.scores || {})) for (const uid of Object.keys(m || {})) patch[`scores/${pid}/${uid}`] = null;
   for (const uid of Object.keys(S.raters || {})) patch[`raters/${uid}`] = null;
   for (const uid of Object.keys(S.presence || {})) patch[`presence/${uid}`] = null;
+  for (let n = 1; n <= DS().N; n++) patch[`draw/slots/${n}`] = null;
+  for (const pid of Object.keys(S.presenters || {})) { patch[`draw/by/${pid}`] = null; patch[`draw/at/${pid}`] = null; }
   const res = await safeWrite(P(''), patch, { mode: 'update', verify: false });
-  if (!res.ok) toast(`초기화 실패: ${res.error}`);
-  const ok = res.ok;
-  if (ok) { S.awards = null; S.overrides = {}; S.selected = null; toast('초기화했습니다. 접속 중인 휴대폰은 자동으로 다시 등록됩니다.'); }
+  if (!res.ok) return toast(`초기화 실패: ${res.error}`);
+  S.awards = null; S.overrides = {}; S.cmtSel = {};
+  toast('초기화했습니다. 접속 중인 휴대폰은 자동으로 다시 등록됩니다.');
 }
 
-// ── 화면 ──────────────────────────────────────────────────
-const PHASES = [['waiting', '대기'], ['presenting', '발표 중'], ['scoring', '채점 중'], ['closed', '종료'], ['result', '시상']];
+// ── 조작 막대 (마우스를 움직이면 나온다) ─────────────────────
+const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+const togglePanel = () => { S.panel = !S.panel; S.picker = null; render(); };
 
-function header() {
-  return h('div', { class: 'host-top' },
-    aiMark('성과공유회 · 진행자'),
-    h('span', { class: 'phase' }, PHASES.map(([k, l]) => h('span', { class: phaseOf() === k ? 'on' : '' }, l))),
-    h('span', { class: `conn${S.online ? ' on' : ''}` }, S.online ? '연결됨' : '연결 끊김'),
-    h('a', { href: withDemo('../result/'), target: '_blank', style: { color: 'var(--text-dim)', fontSize: '13px' } }, '결과 화면 열기 ↗'));
+function dock() {
+  const ph = phaseOf(), pid = cur(), p = pid && S.presenters[pid], st = DS();
+  const items = [];
+  if (ph === 'waiting') items.push(h('span', { class: 'dk-info' }, `추첨 ${st.N - st.free.length}/${st.N}`), h('span', { class: 'dk-hint' }, '순서판 이름을 누르면 발표 시작'));
+  if (ph === 'live' && p) {
+    items.push(h('button', { class: 'dk', title: '이전 발표 (←)', onclick: () => stepPresenter(-1) }, '◀'));
+    items.push(h('span', { class: 'dk-info' }, p.scored === false ? `${p.name} · 평가 제외` : `${p.name} · 제출 ${subCount(pid)}/${expectedFor(pid)}`));
+    items.push(h('button', { class: 'dk', title: '다음 발표 (→)', onclick: () => stepPresenter(1) }, '▶'));
+    items.push(h('button', { class: `dk${S.qr ? ' on' : ''}`, title: '입장 QR 크게 (Q)', onclick: () => { S.qr = !S.qr; render(); } }, 'QR'));
+  }
+  if (ph === 'closed') items.push(h('span', { class: 'dk-info' }, '발표 종료 · [운영]에서 수상자 산출'));
+  if (ph === 'result') {
+    const n = (S.session.reveal || []).length, i = S.session.resultStep || 0;
+    items.push(h('button', { class: 'dk', onclick: () => stepResult(-1) }, '◀'), h('span', { class: 'dk-info' }, `${i + 1} / ${n}`), h('button', { class: 'dk', onclick: () => stepResult(1) }, '▶'));
+  }
+  items.push(h('button', { class: `dk main${S.panel ? ' on' : ''}`, title: '운영 패널 (O)', onclick: togglePanel }, '운영'));
+  items.push(h('button', { class: 'dk', title: '전체화면 (F)', onclick: fullscreen }, '⛶'));
+  items.push(h('span', { class: `dk-conn${S.online ? ' on' : ''}`, title: S.online ? '연결됨' : '연결 끊김' }));
+  return h('div', { class: 'dock' }, items);
 }
 
-function listCol() {
-  return h('div', { class: 'col' },
-    h('h3', {}, '발표자 명단 · 눌러서 선택', h('button', { onclick: () => { S.editing = true; render(); } }, '명단 수정')),
-    h('div', { class: 'plist' }, sortedPresenters().map(([pid, p]) => {
-      const now = cur() === pid;
-      const cls = ['pl', now && 'now', locked(pid) && 'done', S.selected === pid && 'sel', p.scored === false && 'ex'].filter(Boolean).join(' ');
-      const s = p.scored === false ? '평가 제외' : (subCount(pid) || now || locked(pid)) ? `${locked(pid) ? '🔒 ' : ''}${subCount(pid)}명` : '—';
-      return h('button', { class: cls, onclick: () => { S.selected = pid; render(); } },
-        h('div', {}, p.name, h('small', {}, p.title)), h('span', { class: 's' }, s));
-    })));
+// 빈 번호 자리를 누르면: 그 번호에 넣을 사람 고르기
+function pickerView() {
+  const { n, x, y } = S.picker, rest = DS().undrawn;
+  const close = () => { S.picker = null; render(); };
+  return h('div', { class: 'picker-back', onclick: e => { if (e.target === e.currentTarget) close(); } },
+    h('div', { class: 'card picker', style: { left: `${Math.min(x, innerWidth - 300)}px`, top: `${Math.max(10, y - 20)}px` } },
+      h('b', {}, `${n}번 자리에 넣을 사람`),
+      rest.length ? h('div', { class: 'pk-list' }, rest.map(pid => h('button', { class: 'btn sub', onclick: async () => { close(); await drawFor(pid, n); } }, S.presenters[pid].name)))
+        : h('div', { class: 'note' }, '모두 번호를 뽑았습니다'),
+      h('button', { class: 'btn ghost', onclick: close }, '닫기')));
 }
 
-function midCol() {
+// ── 운영 패널 ─────────────────────────────────────────────
+const PH = { waiting: '입장·추첨', live: '발표 중', closed: '발표 종료', result: '시상' };
+
+function panelView() {
+  const ph = phaseOf();
+  return h('div', { class: 'panel' },
+    h('div', { class: 'pn-head' }, h('b', {}, '운영'), h('span', { class: 'pn-ph' }, PH[ph] || ph),
+      h('span', { class: `conn${S.online ? ' on' : ''}` }, S.online ? '연결됨' : '연결 끊김'),
+      h('button', { class: 'pn-x', onclick: togglePanel }, '닫기 ✕')),
+    h('div', { class: 'note warn' }, '빔에 그대로 보입니다. 제출 현황·점수를 가리고 싶으면 잠깐 열었다 닫으세요.'),
+    ph === 'result' ? resultSection() : progressSection(),
+    orderSection(),
+    awardSection(),
+    h('div', { class: 'pn-sec' }, h('h3', {}, '관리'),
+      h('div', { class: 'row-btns' },
+        h('button', { class: 'btn sub', onclick: () => { S.editing = true; render(); } }, '명단 수정'),
+        h('button', { class: 'btn sub', onclick: downloadCSV }, 'CSV 내려받기'),
+        h('a', { class: 'btn ghost', href: withDemo('../draw/'), target: '_blank' }, '추첨 화면 ↗'),
+        h('a', { class: 'btn ghost', href: withDemo('./?view'), target: '_blank' }, '보기 전용 창 ↗'),
+        h('button', { class: 'btn danger', onclick: resetAll }, '전체 초기화'))),
+    h('div', { class: 'note', style: { marginTop: '8px' } }, '키: ← → 발표 이동 · O 패널 · Q 입장 QR · F 전체화면'));
+}
+
+function progressSection() {
   const ph = phaseOf(), pid = cur(), p = pid && S.presenters[pid];
-  const sel = S.selected && S.presenters[S.selected];
-  const inProgress = ['presenting', 'scoring'].includes(ph) && p;
-  const show = inProgress ? p : sel;
-  const excluded = show?.scored === false;
-  const card = h('div', { class: 'card now-card' },
-    h('div', { class: 'lab' }, inProgress ? (ph === 'scoring' ? '채점 중' : '발표 중') : show ? '선택됨 · 아직 시작 전' : '명단에서 발표자를 고르세요'),
-    h('div', { class: 'nm' }, show ? show.name : '—'),
-    h('div', { class: 'tt' }, show ? `${show.title} · ${show.track === '전문' ? '전문교육' : '범용교육'}${excluded ? ' · 평가 제외' : ''}` : ''));
-  const ctrl = h('div', { class: 'ctrl' },
-    h('button', { class: `btn ${!inProgress && sel ? 'main' : 'sub'}`, disabled: inProgress || !sel || ['closed', 'result'].includes(ph), onclick: () => startPresenter(S.selected) }, '① 발표 시작'),
-    h('button', { class: `btn ${ph === 'presenting' && !excluded ? 'main' : 'sub'}`, disabled: ph !== 'presenting' || excluded, onclick: openScoring }, ph === 'scoring' ? '채점 열림 ✓' : '② 채점 열기'),
-    h('button', { class: `btn ${ph === 'scoring' || (ph === 'presenting' && excluded) ? 'main' : 'sub'}`, disabled: !inProgress, onclick: closeCurrent }, excluded ? '③ 발표 종료' : '③ 채점 마감·잠금'));
-
-  if (ph === 'result') return resultMid();
-  const nodes = [card, ctrl];
-  if (inProgress && !excluded) {
+  const scoring = ph === 'live' && p && p.scored !== false ? pid : null;
+  const nodes = [h('h3', {}, '진행')];
+  if (scoring) {
     const n = subCount(pid), exp = expectedFor(pid);
     nodes.push(h('div', { class: 'card sumline' },
-      h('div', {}, h('span', { class: 'k' }, ph === 'scoring' ? '제출' : '발표 중 · 제출 대기'), h('b', {}, String(n)), h('small', {}, ` / ${exp}명`)),
-      h('div', { class: 'prog' }, h('i', { style: { width: `${exp ? Math.min(100, n / exp * 100) : 0}%` } })),
-      h('div', { class: 'note' }, ph === 'presenting' ? '발표가 끝나면 “② 채점 열기”. 그 전엔 점수만 매겨 두고 제출은 못 합니다.' : '시간 제한 없음 — 거의 다 내면 “③ 채점 마감·잠금”. 미제출은 무효.')));
-  } else if (inProgress && excluded) {
-    nodes.push(h('div', { class: 'card', style: { padding: '14px 18px' } }, h('div', { class: 'note' }, '평가 제외 발표입니다. 휴대폰에는 “발표 중입니다”만 보입니다. 끝나면 “③ 발표 종료”.')));
-  } else if (ph === 'closed') {
-    nodes.push(h('div', { class: 'card', style: { padding: '14px 18px' } }, h('div', { class: 'note' }, '전체 발표 종료. 오른쪽 “수상자 산출” → 동점 정리 → “응원·피드백 고르기” → “결과 화면에 게시”.')));
-  } else {
-    nodes.push(h('div', { class: 'card', style: { padding: '14px 18px' } }, h('div', { class: 'note' },
-      `진행 완료 ${Object.keys(S.session?.locked || {}).length} / ${sortedPresenters().length} · 제비뽑기로 불린 사람을 왼쪽 명단에서 고르고 “① 발표 시작”.`)));
-  }
-  nodes.push(board(inProgress && !excluded ? pid : null));
-  nodes.push(h('div', { class: 'row-btns', style: { marginTop: 'auto' } },
-    h('button', { class: 'btn sub', disabled: ph === 'closed' || ph === 'result', onclick: endAll }, '전체 발표 종료'),
-    h('button', { class: 'btn ghost', disabled: ph === 'waiting', onclick: () => { if (confirm('대기 상태로 돌릴까요? (점수·잠금은 그대로)')) setSession({ phase: 'waiting', currentPresenterId: null }); } }, '대기로 돌리기'),
-    h('button', { class: 'btn danger', onclick: resetAll }, '전체 초기화')));
-  return h('div', { class: 'mid' }, nodes);
+      h('div', {}, h('span', { class: 'k' }, `${p.name} 제출`), h('b', {}, String(n)), h('small', {}, ` / ${exp}명`)),
+      h('div', { class: 'prog' }, h('i', { style: { width: `${exp ? Math.min(100, n / exp * 100) : 0}%` } }))));
+  } else if (ph === 'live' && p) nodes.push(h('div', { class: 'note' }, `${p.name} 님 — 평가 제외 발표 (휴대폰에는 “채점하지 않습니다”)`));
+  else if (ph === 'waiting') nodes.push(h('div', { class: 'note' }, '아래 발표 순서판(무대)에서 첫 발표자 이름을 누르면 시작합니다. 채점 열기·마감 버튼은 없습니다.'));
+  else if (ph === 'closed') nodes.push(h('div', { class: 'note' }, '모든 채점이 닫혔습니다. 아래 “수상자 산출” → 동점 정리 → “응원·피드백 고르기” → “시상 시작”.'));
+  nodes.push(board(scoring));
+  nodes.push(h('div', { class: 'row-btns' },
+    ph === 'live' && h('button', { class: 'btn main', onclick: endAll }, '전체 발표 종료'),
+    ph === 'closed' && h('button', { class: 'btn sub', onclick: reopen }, '발표 다시 열기'),
+    ph !== 'waiting' && h('button', { class: 'btn ghost', onclick: toWaiting }, '입장 화면으로')));
+  return h('div', { class: 'pn-sec' }, nodes);
 }
 
-// 김제 퀴즈의 존 제출 현황 동그라미를 사람 단위로. 운영자만 본다.
+// 김제 퀴즈의 존 제출 현황 동그라미를 사람 단위로
 function board(scoringPid) {
-  const ph = phaseOf();
   const list = circles(buildRoster(S.presenters), S.raters, S.presence);
   const done = new Set(Object.keys(S.scores?.[scoringPid] || {}));
   const isSelf = c => scoringPid && (c.presenterId === scoringPid || c.uids.some(u => S.raters?.[u]?.selfPresenterId === scoringPid));
@@ -217,34 +271,59 @@ function board(scoringPid) {
     return h('div', { class: `hc ${st}${away ? ' away' : ''}${c.extra ? ' extra' : ''}`, title: tip },
       h('span', {}, c.name), st === 'done' && h('i', {}, '✓'), c.uids.length > 1 && h('em', {}, `×${c.uids.length}`));
   });
-  const title = scoringPid ? `제출 현황 · ${S.presenters[scoringPid]?.name} 발표` : ph === 'closed' ? '입장 현황' : '입장 현황 (빔에도 같은 동그라미가 뜹니다)';
   return h('div', { class: 'card board' },
-    h('div', { class: 'board-h' }, h('b', {}, title), h('span', {}, `입장 ${joined} · 지금 연결 ${online}`)),
+    h('div', { class: 'board-h' }, h('b', {}, scoringPid ? `제출 현황 · ${S.presenters[scoringPid]?.name}` : '입장 현황'), h('span', {}, `입장 ${joined} · 지금 연결 ${online}`)),
     h('div', { class: 'hgrid' }, items),
     h('div', { class: 'legend' },
       h('span', {}, h('i', { class: 'hc off' }), '미입장'),
       h('span', {}, h('i', { class: 'hc in' }), scoringPid ? '미제출' : '입장'),
       scoringPid && h('span', {}, h('i', { class: 'hc done' }), '제출'),
-      scoringPid && h('span', {}, h('i', { class: 'hc self' }), '발표자 본인'),
-      h('span', {}, h('i', { class: 'hc in away' }), '연결 끊김(휴대폰 잠김 등)')));
+      scoringPid && h('span', {}, h('i', { class: 'hc self' }), '본인'),
+      h('span', {}, h('i', { class: 'hc in away' }), '연결 끊김')));
 }
 
-function resultMid() {
+function orderSection() {
+  const st = DS();
+  const row = pid => {
+    const p = S.presenters[pid], n = st.by[pid], now = cur() === pid && phaseOf() === 'live';
+    const s = p.scored === false ? '평가 제외' : opened(pid) ? `제출 ${subCount(pid)}` : '';
+    return h('div', { class: `ord${now ? ' now' : ''}${opened(pid) && !now ? ' done' : ''}` },
+      h('button', { class: 'ord-main', title: '이 발표 시작', onclick: () => startPresenter(pid) },
+        n ? ball(n, 'sm') : h('span', { class: 'ord-nb' }, '–'), h('span', { class: 'ord-nm' }, p.name, h('small', {}, p.title)), h('span', { class: 'ord-s' }, now ? '발표 중' : s)),
+      n ? h('button', { class: 'ord-x', title: '번호 지우기', onclick: () => unDraw(pid) }, '번호 지우기')
+        : h('button', { class: 'ord-x hl', onclick: () => drawFor(pid) }, '대신 뽑기'));
+  };
+  return h('div', { class: 'pn-sec' },
+    h('h3', {}, `발표 순서 · 추첨 ${st.N - st.free.length}/${st.N}`),
+    h('div', { class: 'note' }, '입구 아이패드에서 뽑은 순서입니다. 이름을 누르면 그 발표가 바로 시작됩니다.'),
+    h('div', { class: 'ords' }, st.order.map(row)),
+    h('div', { class: 'row-btns' },
+      st.undrawn.length > 0 && h('button', { class: 'btn sub', onclick: drawRest }, `남은 ${st.undrawn.length}명 자동 추첨`),
+      h('button', { class: 'btn ghost', onclick: resetDraw }, '추첨 초기화')));
+}
+
+function awardSection() {
+  const ph = phaseOf();
+  const nodes = [h('h3', {}, '집계·시상', h('button', { class: 'lnk', onclick: () => { S.showAgg = !S.showAgg; render(); } }, S.showAgg ? '점수표 접기' : '점수표 펼치기'))];
+  if (S.showAgg) nodes.push(h('div', { class: 'card', style: { padding: '10px 12px' } }, aggTable()));
+  nodes.push(h('div', { class: 'row-btns' },
+    h('button', { class: 'btn sub', onclick: () => { if (ph !== 'closed' && ph !== 'result' && !confirm('아직 전체 발표 종료 전입니다. 그래도 산출할까요?')) return; S.overrides = {}; computeAwards(); render(); } }, '수상자 산출'),
+    S.awards && h('button', { class: 'btn sub', onclick: () => { S.cmtOpen = true; render(); } }, '응원·피드백 고르기'),
+    S.awards && h('button', { class: 'btn main', onclick: publishResult }, ph === 'result' ? '수정 내용 다시 게시' : '시상 시작')));
+  const aw = awardsView();
+  if (aw) nodes.push(aw);
+  return h('div', { class: 'pn-sec' }, nodes);
+}
+
+function resultSection() {
   const slides = S.session?.reveal || [], step = Math.min(S.session?.resultStep || 0, Math.max(0, slides.length - 1));
-  return h('div', { class: 'mid' },
-    h('div', { class: 'card now-card' },
-      h('div', { class: 'lab' }, `지금 빔 · ${step + 1} / ${slides.length}`),
-      h('div', { class: 'nm' }, slideName(slides[step])),
-      h('div', { class: 'tt' }, slides[step + 1] ? `다음: ${slideName(slides[step + 1])}` : '마지막 장입니다')),
-    h('div', { class: 'ctrl', style: { gridTemplateColumns: '1fr 2fr' } },
-      h('button', { class: 'btn sub', disabled: step <= 0, onclick: () => stepResult(-1) }, '← 이전'),
-      h('button', { class: 'btn main', disabled: step >= slides.length - 1, onclick: () => stepResult(1) }, '다음 →')),
-    h('div', { class: 'note' }, '무선 포인터·키보드(→ · PageDown · Space / ← · PageUp)로도 넘어갑니다. 아래 목록을 누르면 그 장으로 바로 갑니다.'),
+  return h('div', { class: 'pn-sec' },
+    h('h3', {}, `시상 진행 · ${step + 1} / ${slides.length}`),
+    h('div', { class: 'note' }, '→ · PageDown · Space 다음 / ← · PageUp 이전. 목록을 누르면 그 장으로 갑니다.'),
     h('div', { class: 'card slidelist' }, slides.map((sl, i) => h('button', { class: `sli ${i === step ? 'on' : ''} ${sl.kind}`, onclick: () => gotoStep(i) },
       h('span', {}, String(i + 1)), slideName(sl), sl.kind === 'winner' && h('small', {}, `응원 ${(sl.comments || []).length}`)))),
-    h('div', { class: 'row-btns', style: { marginTop: 'auto' } },
-      h('button', { class: 'btn ghost', onclick: () => { if (confirm('시상 모드를 끄고 빔을 입장 현황으로 돌릴까요?')) setSession({ phase: 'closed' }); } }, '시상 모드 끄기'),
-      h('button', { class: 'btn danger', onclick: resetAll }, '전체 초기화')));
+    h('div', { class: 'row-btns' },
+      h('button', { class: 'btn ghost', onclick: () => { if (confirm('시상 모드를 끄고 발표 종료 화면으로 돌릴까요?')) setSession({ phase: 'closed' }); } }, '시상 모드 끄기')));
 }
 
 function cmtDialog() {
@@ -253,7 +332,7 @@ function cmtDialog() {
   return h('div', { class: 'overlay', onclick: e => { if (e.target === e.currentTarget) { S.cmtOpen = false; render(); } } },
     h('div', { class: 'card dialog cmtdlg' },
       h('h2', {}, '응원·피드백 고르기'),
-      h('p', {}, `수상자마다 빔에 띄울 응원을 고르세요 (최대 ${MAX_CMT}개, 쓴 사람 이름은 나가지 않습니다). 부적절한 것은 체크를 빼세요.`),
+      h('p', {}, `수상자마다 화면에 띄울 응원을 고르세요 (최대 ${MAX_CMT}개, 쓴 사람 이름은 나가지 않습니다). 부적절한 것은 체크를 빼세요.`),
       REVEAL_ORDER.map(k => h('div', { class: 'cg' },
         h('h4', {}, AWARDS.find(a => a.key === k).label),
         winnersOf(byKey[k]).map(w => {
@@ -266,15 +345,15 @@ function cmtDialog() {
                 if (e.target.checked) { if (cur.size >= MAX_CMT) { e.target.checked = false; return toast(`한 사람당 ${MAX_CMT}개까지`); } cur.add(c); } else cur.delete(c);
                 S.cmtSel[w.pid] = w.comments.filter(x => cur.has(x)); schedule();
               } }), h('span', {}, c)))
-              : h('div', { class: 'note' }, '받은 응원이 없습니다 — 빔에는 부상 표기만 나갑니다.'));
+              : h('div', { class: 'note' }, '받은 응원이 없습니다 — 화면에는 부상 표기만 나갑니다.'));
         }))),
       h('div', { class: 'row-btns' },
         h('button', { class: 'btn ghost', onclick: () => { S.cmtOpen = false; render(); } }, '닫기'),
-        h('button', { class: 'btn main', onclick: publishResult }, phaseOf() === 'result' ? '이대로 다시 게시' : '이대로 결과 화면에 게시'))));
+        h('button', { class: 'btn main', onclick: publishResult }, phaseOf() === 'result' ? '이대로 다시 게시' : '이대로 시상 시작'))));
 }
 
 function aggTable() {
-  const rows = aggregate(S.presenters, S.scores, S.raters);
+  const rows = aggregate(presOrdered(), S.scores, S.raters);
   return h('table', { class: 'agg' },
     h('tr', {}, h('th', {}, '이름'), h('th', {}, 'n'), ITEMS.map(i => h('th', {}, i.label.slice(0, 2))), h('th', {}, '종합')),
     rows.map(r => h('tr', {}, h('td', {}, r.name), h('td', {}, r.n), ITEMS.map(i => h('td', {}, fmt(r.avg[i.key], 1))), h('td', {}, h('b', {}, fmt(r.total, 2))))));
@@ -306,20 +385,6 @@ function awardsView() {
   }));
 }
 
-function sideCol() {
-  const ph = phaseOf();
-  const nodes = [h('h3', {}, '집계', h('button', { onclick: () => { S.showAgg = !S.showAgg; render(); } }, S.showAgg ? '접기' : '펼치기'))];
-  nodes.push(S.showAgg ? h('div', { class: 'card', style: { padding: '10px 12px' } }, aggTable()) : h('div', { class: 'card', style: { padding: '14px 16px' } }, h('div', { class: 'note' }, '진행 중에는 접어 두세요.')));
-  nodes.push(h('div', { class: 'side', style: { marginTop: '14px' } },
-    h('button', { class: 'btn sub', onclick: () => { if (ph !== 'closed' && ph !== 'result' && !confirm('아직 전체 발표 종료 전입니다. 그래도 산출할까요?')) return; S.overrides = {}; computeAwards(); render(); } }, '수상자 산출'),
-    S.awards && h('button', { class: 'btn sub', onclick: () => { S.cmtOpen = true; render(); } }, '응원·피드백 고르기'),
-    S.awards && h('button', { class: 'btn main', onclick: publishResult }, ph === 'result' ? '수정 내용 다시 게시' : '결과 화면에 게시'),
-    h('button', { class: 'btn ghost', onclick: downloadCSV }, 'CSV 내려받기')));
-  const aw = awardsView();
-  if (aw) nodes.push(h('div', { style: { marginTop: '14px' } }, aw));
-  return h('div', { class: 'col' }, nodes);
-}
-
 function editDialog() {
   const rows = sortedPresenters().map(([pid, p]) => ({ pid, ...p }));
   const box = h('div', {});
@@ -332,7 +397,7 @@ function editDialog() {
   draw();
   return h('div', { class: 'overlay' }, h('div', { class: 'card dialog', style: { width: 'min(720px,100%)', maxHeight: '90vh', overflow: 'auto' } },
     h('h2', {}, '명단 수정'),
-    h('p', {}, '이름·제목 수정, 평가 제외 체크, 추가만 됩니다. 삭제 대신 “평가” 체크를 끄세요.'),
+    h('p', {}, '이름·제목 수정, 평가 제외 체크, 추가만 됩니다. 삭제 대신 “평가” 체크를 끄세요. 사람을 추가하면 추첨 공도 하나 늘어납니다.'),
     box,
     h('div', { class: 'row-btns' },
       h('button', { class: 'btn sub', onclick: () => { const i = rows.length + 1; rows.push({ pid: `p${String(i).padStart(2, '0')}_${Date.now() % 1000}`, order: i, name: '', title: '', track: '범용' }); draw(); } }, '+ 추가'),
@@ -347,42 +412,84 @@ function editDialog() {
       } }, '저장'))));
 }
 
+// ── 그리기 ────────────────────────────────────────────────
 function render() {
-  if (!S.authed) return;
-  const nodes = [header(), h('div', { class: 'host-grid' }, listCol(), midCol(), sideCol())];
+  stage.update(S);
+  if (VIEW) return;
+  const pn = uiRoot.querySelector('.panel')?.scrollTop, cy = uiRoot.querySelector('.cmtdlg')?.scrollTop;
+  const nodes = [dock()];
+  if (S.qr && phaseOf() !== 'waiting') nodes.push(h('div', { class: 'qr-over', onclick: () => { S.qr = false; render(); } }, qrBox(EVENT.joinUrl), h('div', { class: 'qr-url' }, EVENT.joinLabel)));
+  if (S.panel) nodes.push(panelView());
+  if (S.picker) nodes.push(pickerView());
   // 편집 창은 한 번 만들어 재사용한다 (실시간 갱신으로 다시 그려도 입력 중인 내용이 지워지지 않게)
   if (S.editing) nodes.push(S.editNode ||= editDialog()); else S.editNode = null;
   if (S.cmtOpen && S.awards) nodes.push(cmtDialog());
   if (DEMO) nodes.push(h('div', { class: 'demo-badge' }, 'DEMO · 이 브라우저 안에서만 동작'));
-  mount(root, nodes);
+  mount(uiRoot, nodes);
+  if (pn) { const el = uiRoot.querySelector('.panel'); if (el) el.scrollTop = pn; }
+  if (cy) { const el = uiRoot.querySelector('.cmtdlg'); if (el) el.scrollTop = cy; }
 }
 
 let raf = 0;
-// rAF는 창이 최소화·가려지면 멈추므로 setTimeout으로 묶는다 (뒤에 있어도 최소 1초마다는 갱신)
-const schedule = () => { clearTimeout(raf); raf = setTimeout(() => { const y = document.querySelector('.cmtdlg')?.scrollTop; render(); if (y) { const d = document.querySelector('.cmtdlg'); if (d) d.scrollTop = y; } }); };
+// rAF는 창이 최소화·가려지면 멈추므로 setTimeout으로 묶는다
+const schedule = () => { clearTimeout(raf); raf = setTimeout(render); };
 
-async function start() {
-  S.authed = true;
-  if (!(await be.get(P('presenters')))) await write('presenters', SEED_PRESENTERS);
-  if (!(await be.get(P('session')))) await write('session', { phase: 'waiting' });
-  onConnection(on => { S.online = on; schedule(); });
-  be.watch(P('session'), v => { S.session = v || {}; schedule(); });
-  be.watch(P('presenters'), v => { S.presenters = v || {}; schedule(); });
-  be.watch(P('raters'), v => { S.raters = v || {}; schedule(); });
-  be.watch(P('scores'), v => { S.scores = v || {}; if (S.awards) computeAwards(); schedule(); });
-  be.watch(P('presence'), v => { S.presence = v || {}; schedule(); });
-  window.addEventListener('keydown', e => {
-    if (phaseOf() !== 'result' || S.editing || S.cmtOpen || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
-    if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); stepResult(1); }
-    if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); stepResult(-1); }
-  });
-  window.addEventListener('beforeunload', e => { if (['presenting', 'scoring'].includes(phaseOf())) { e.preventDefault(); e.returnValue = ''; } });
+// 마우스가 멈추면 조작 막대·커서를 숨긴다 (빔에는 무대만)
+let idleT = 0;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleT);
+  idleT = setTimeout(() => { if (!S.panel && !S.picker && !S.editing && !S.cmtOpen && !document.querySelector('.dock:hover')) document.body.classList.add('idle'); }, 2500);
+}
+
+function onKey(e) {
+  if (S.editing || S.cmtOpen || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
+  const k = e.key, ph = phaseOf();
+  if (k === 'f' || k === 'F') return fullscreen();
+  if (k === 'o' || k === 'O' || k === 'ㅐ') return togglePanel();
+  if (k === 'q' || k === 'Q' || k === 'ㅂ') { S.qr = !S.qr; return render(); }
+  if (k === 'Escape') { S.panel = false; S.picker = null; S.qr = false; return render(); }
+  if (ph === 'result') {
+    if (['ArrowRight', 'PageDown', ' '].includes(k)) { e.preventDefault(); stepResult(1); }
+    if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); stepResult(-1); }
+  } else if (ph === 'live') {
+    // 발표 넘기기는 실수 방지로 Space 제외 (무선 포인터는 PageDown/PageUp)
+    if (['ArrowRight', 'PageDown'].includes(k)) { e.preventDefault(); stepPresenter(1); }
+    if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); stepPresenter(-1); }
+  }
 }
 
 async function main() {
-  mount(root, h('div', { class: 'overlay' }, h('div', { class: 'card dialog' }, h('p', {}, '연결 중…'))));
-  try { be = await init(); S.uid = await be.signIn(); }
-  catch (e) { return mount(root, h('div', { class: 'overlay' }, h('div', { class: 'card dialog' }, h('h2', {}, '연결 실패'), h('p', {}, String(e?.code || e?.message || e))))); }
-  start();
+  app.replaceChildren(stageRoot, uiRoot);
+  if (VIEW) document.body.classList.add('view');
+  stage = createStage(stageRoot, {
+    onSlot: VIEW ? null : (slot, e) => {
+      if (slot.pid) return startPresenter(slot.pid);
+      S.picker = { n: slot.n, x: e.clientX, y: e.clientY }; render();
+    }
+  });
+  stage.update(S);
+  try { be = await init(); await be.signIn(); }
+  catch (e) { return mount(uiRoot, h('div', { class: 'overlay' }, h('div', { class: 'card dialog' }, h('h2', {}, '연결 실패'), h('p', {}, String(e?.code || e?.message || e))))); }
+  if (!VIEW) {
+    if (!(await be.get(P('presenters')))) await write('presenters', SEED_PRESENTERS);
+    if (!(await be.get(P('session')))) await write('session', { phase: 'waiting' });
+  }
+  onConnection(on => { S.online = on; schedule(); });
+  be.watch(P('session'), v => { S.session = v || {}; schedule(); });
+  be.watch(P('presenters'), v => { S.presenters = v || {}; schedule(); });
+  be.watch(P('draw'), v => { S.draw = v || {}; schedule(); });
+  be.watch(P('raters'), v => { S.raters = v || {}; schedule(); }, () => {});
+  if (!VIEW) {
+    be.watch(P('scores'), v => { S.scores = v || {}; if (S.awards) computeAwards(); schedule(); });
+    be.watch(P('presence'), v => { S.presence = v || {}; schedule(); });
+    addEventListener('keydown', onKey);
+    ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, wake, { passive: true }));
+    wake();
+    addEventListener('beforeunload', e => { if (phaseOf() === 'live') { e.preventDefault(); e.returnValue = ''; } });
+  } else {
+    addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') fullscreen(); });
+    addEventListener('dblclick', fullscreen);
+  }
 }
 main();

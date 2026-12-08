@@ -51,7 +51,10 @@ export const SEED_PRESENTERS = {
 export const OBSERVERS = {
   o1: { order: 101, name: '정찬우', role: '참모' },
   o2: { order: 102, name: '박장서', role: '준위' },
-  o3: { order: 103, name: '남상민', role: '주무관' }
+  o3: { order: 103, name: '남상민', role: '주무관' },
+  o4: { order: 104, name: '박영태', role: '부단장', org: '전북대학교' },
+  o5: { order: 105, name: '박에스더', role: '팀장' },
+  o6: { order: 106, name: '이진호', role: '연구원' }
 };
 
 // 시상 — 산출 우선순위 순서(상위 상 먼저). 공개는 REVEAL_ORDER 순서.

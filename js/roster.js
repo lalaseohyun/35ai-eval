@@ -15,6 +15,29 @@ export function buildRoster(presenters = {}) {
   return [...ps, ...os];
 }
 
+/**
+ * 발표 순서 추첨 상태. 번호는 1 ~ 발표자 수. draw = { slots:{ n: pid }, by:{ pid: n } }
+ * → { N, by, slots:[{n,pid}], free:[n], undrawn:[pid], order:[pid] }
+ *   order = 뽑은 번호 순 + 아직 안 뽑은 사람(명단 순)
+ */
+export function drawState(presenters = {}, draw = {}) {
+  const pids = Object.entries(presenters || {})
+    .filter(([, p]) => p?.name)
+    .sort((a, b) => (a[1].order ?? 99) - (b[1].order ?? 99))
+    .map(([pid]) => pid);
+  const by = {};
+  for (const pid of pids) { const n = draw?.by?.[pid]; if (Number.isInteger(n) && n > 0) by[pid] = n; }
+  const N = Math.max(pids.length, 0, ...Object.values(by));
+  const owner = Object.fromEntries(Object.entries(by).map(([pid, n]) => [n, pid]));
+  const slots = Array.from({ length: N }, (_, i) => ({ n: i + 1, pid: owner[i + 1] || null }));
+  // slots 는 RTDB가 배열로 돌려줄 수 있으므로 번호로만 읽는다
+  const taken = new Set(Object.values(by));
+  for (let n = 1; n <= N; n++) if (draw?.slots?.[n]) taken.add(n);
+  const free = slots.filter(s => !taken.has(s.n)).map(s => s.n);
+  const undrawn = pids.filter(pid => !(pid in by));
+  return { N, by, slots, free, undrawn, order: [...slots.filter(s => s.pid).map(s => s.pid), ...undrawn] };
+}
+
 /** 입력한 이름에 명단 이름이 통째로 들어 있으면 일치 ("박진표 대대장" → 박진표) */
 export function matchRoster(roster, typed) {
   const t = norm(typed);

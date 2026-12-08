@@ -2,14 +2,12 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>결과발표 · 교육과정 성과공유회</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="../css/app.css">
+<script>
+  // 진행자 화면과 합쳤습니다. 예전 주소로 오면 보기 전용 화면으로 보낸다 (?demo 유지)
+  location.replace('../host/?view' + (location.search.includes('demo') ? '&demo' : ''));
+</script>
 </head>
-<body class="result">
-<div id="app"></div>
-<script type="module" src="../js/result.js"></script>
-</body>
+<body></body>
 </html>

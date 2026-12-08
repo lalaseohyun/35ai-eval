@@ -1,20 +1,23 @@
-// rater.js — ① 교육생 휴대폰 평가 화면
+// rater.js — ① 교육생 휴대폰
+//   이름 입장 (발표 순서는 입구 아이패드 /draw/ 에서 뽑는다) → 진행자가 발표자 이름을 누르면 그 사람 채점표가 바로 열린다
+//   채점은 "전체 발표 종료" 전까지 열려 있다. 놓친 발표는 위쪽 “아직 안 낸 채점”에서 이어서 낸다.
 import { init, safeWrite, onConnection, P, DEMO } from './db.js';
 import { ITEMS, DEFAULT_SCORE, EVENT } from './config.js';
-import { h, aiMark, mount, store } from './ui.js';
-import { buildRoster, matchRoster } from './roster.js';
+import { h, mount, store, ball, projLine } from './ui.js';
+import { buildRoster, matchRoster, drawState } from './roster.js';
 
 const root = document.getElementById('app');
-const S = { join: null, uid: null, me: null, session: null, presenters: null, online: false, submitting: false, error: null, viewKey: '' };
+const S = { join: null, uid: null, me: null, session: null, presenters: null, draw: {}, online: false, submitting: false, error: null, viewKey: '', manual: null };
 const K = { me: () => `ev35:me:${S.uid}`, sub: () => `ev35:sub:${S.uid}`, draft: pid => `ev35:draft:${S.uid}:${pid}` };
 let be;
 
 const submittedSet = () => new Set(store.get(K.sub(), []));
 const markSubmitted = pid => store.set(K.sub(), [...submittedSet().add(pid)]);
+const DS = () => drawState(S.presenters, S.draw);
 
 function top() {
   return h('div', { class: 'ph-top' },
-    aiMark('성과공유회'),
+    h('img', { class: 'ph-logo', src: new URL('../assets/xb-title-sm.png', import.meta.url).href, alt: 'AI 교육과정 성과공유회' }),
     h('span', { class: `conn${S.online ? ' on' : ''}` }, S.me ? S.me.name : (S.online ? '연결됨' : '연결 중')));
 }
 
@@ -38,13 +41,16 @@ async function enter(entry, typed) {
 function joinView() {
   const J = S.join || (S.join = { step: 'name' });
   const busyBtn = (label, cls, fn) => h('button', { class: `btn ${cls}`, disabled: J.busy, onclick: fn }, J.busy ? '입장 중…' : label);
-  const sub = r => (r.presenterId ? (S.presenters?.[r.presenterId]?.title || '발표자') : (r.role || '참관'));
+  const sub = r => (r.presenterId ? '발표자' : [r.org, r.role || '참관'].filter(Boolean).join(' '));
 
   if (J.step === 'confirm') {
-    const r = J.cand;
+    const r = J.cand, n = r.presenterId && DS().by[r.presenterId];
     return [top(), h('div', { class: 'join' },
-      h('h1', {}, h('span', { class: 'chrome' }, r.name), ' 님 맞으세요?'),
-      h('p', {}, r.presenterId ? ['오늘 ', h('b', {}, `「${sub(r)}」`), ' 발표자시군요.', h('br'), '본인 발표 차례에는 채점표가 열리지 않아요.'] : `${sub(r)} · 참관 평가자`)),
+      h('h1', {}, h('span', { class: 'hl' }, r.name), ' 님 맞으세요?'),
+      r.presenterId ? projLine(S.presenters?.[r.presenterId]?.title, 'pj-line') : null,
+      h('p', {}, r.presenterId
+        ? ['오늘 발표자시군요. ', n ? `발표 순서는 ${n}번이에요.` : '발표 순서는 입구 아이패드에서 뽑아 주세요.']
+        : `${sub(r)} · 참관 평가자`)),
       busyBtn('네, 입장할게요', 'main', () => enter(r)),
       h('button', { class: 'btn ghost', disabled: J.busy, onclick: () => { S.join = { step: 'unknown', typed: J.typed }; render(true); } }, '아니에요')];
   }
@@ -75,7 +81,7 @@ function joinView() {
   } }, '입장하기');
   name.addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
   return [top(), h('div', { class: 'join' },
-    h('h1', {}, '평가에 참여해 주세요'),
+    h('h1', {}, '평가에 ', h('span', { class: 'hl' }, '참여'), '해 주세요'),
     h('p', {}, '이름만 적으면 됩니다.', h('br'), '발표가 바뀌면 화면이 알아서 넘어가요.'),
     name),
     h('div', { class: 'hint' }, '와이파이를 끄고 데이터로 접속해 주세요'),
@@ -83,10 +89,25 @@ function joinView() {
 }
 
 // ── 대기·안내 화면 ───────────────────────────────────────
-const msgView = (title, body, icon = h('div', { class: 'pulse' })) => [top(), h('div', { class: 'center' }, icon, h('h2', {}, title), h('p', {}, ...body))];
+const msgView = (title, body, icon = h('div', { class: 'pulse' }), extra = null) => [top(), h('div', { class: 'center' }, icon, h('h2', {}, title), h('p', {}, ...body), extra)];
+
+// 열린 발표 중 아직 안 낸 것 (내 발표 · 평가 제외 · 지금 보고 있는 것 빼고), 발표 순서대로
+function pending(except) {
+  const ds = DS(), sub = submittedSet();
+  return Object.keys(S.session?.opened || {})
+    .filter(pid => S.presenters?.[pid] && S.presenters[pid].scored !== false && pid !== S.me?.selfPresenterId && pid !== except && !sub.has(pid))
+    .sort((a, b) => (ds.by[a] ?? 99) - (ds.by[b] ?? 99));
+}
+function chips(except) {
+  const list = pending(except);
+  if (!list.length) return null;
+  return h('div', { class: 'catch' },
+    h('div', { class: 'catch-h' }, '아직 안 낸 채점'),
+    h('div', { class: 'catch-row' }, list.map(pid => h('button', { class: 'chip', onclick: () => { S.manual = pid; S.error = null; render(true); } }, S.presenters[pid].name))));
+}
 
 // ── 채점 ──────────────────────────────────────────────────
-function scoreView(pid, p, open) {
+function scoreView(pid, p, isCurrent) {
   const draft = store.get(K.draft(pid), null) || Object.fromEntries(ITEMS.map(i => [i.key, DEFAULT_SCORE]));
   const totalEl = h('span', { class: 'n' });
   const save = () => store.set(K.draft(pid), draft);
@@ -103,15 +124,19 @@ function scoreView(pid, p, open) {
   });
   const cmt = h('textarea', { class: 'field', rows: 1, maxLength: 100, placeholder: '응원 한 줄 · 짧은 피드백 (선택)', value: draft.comment || '' });
   cmt.addEventListener('input', () => { draft.comment = cmt.value; save(); });
-  const btn = h('button', { class: 'btn main', disabled: !open || S.submitting, onclick: () => submit(pid, draft) },
-    S.submitting ? '보내는 중…' : open ? '제출하기' : '발표가 끝나면 제출할 수 있어요');
+  const n = DS().by[pid];
+  const curName = S.presenters?.[S.session?.currentPresenterId]?.name;
   return [top(),
-    h('div', { class: 'who' }, h('div', { class: 'lab' }, open ? '채점 마무리' : '지금 발표'), h('div', { class: 'name chrome' }, p.name), h('div', { class: 'title' }, p.title)),
+    chips(pid),
+    h('div', { class: 'who' },
+      h('div', { class: 'lab' }, n ? ball(n, 'sm') : null, isCurrent ? '지금 발표' : `놓친 채점${curName ? ` · 지금은 ${curName} 님 발표 중` : ''}`),
+      h('div', { class: 'name' }, p.name), projLine(p.title, 'title'),
+      !isCurrent && h('button', { class: 'linkbtn', style: { padding: '6px 0' }, onclick: () => { S.manual = null; render(true); } }, '← 지금 발표로 돌아가기')),
     h('div', { class: 'card total' }, h('span', { style: { color: 'var(--text-dim)', fontSize: '14px' } }, '합계'), totalEl),
     h('div', { class: 'items' }, items, cmt, h('div', { class: 'hint', style: { margin: '0 4px', textAlign: 'left' } }, '결과발표 때 쓴 사람 이름 없이 화면에 소개될 수 있어요')),
     h('div', { class: 'submitbar' },
-      S.error ? h('div', { class: 'hint', style: { color: '#ffb0b0' } }, S.error) : h('div', { class: 'hint' }, open ? '시간 제한 없음 · 제출 후에는 고칠 수 없어요' : '점수는 미리 매겨 두어도 됩니다'),
-      btn)];
+      S.error ? h('div', { class: 'hint', style: { color: '#ffb0b0' } }, S.error) : h('div', { class: 'hint' }, '시간 제한 없음 · 제출 후에는 고칠 수 없어요'),
+      h('button', { class: 'btn main', disabled: S.submitting, onclick: () => submit(pid, draft) }, S.submitting ? '보내는 중…' : '제출하기'))];
 }
 
 async function submit(pid, draft) {
@@ -123,11 +148,12 @@ async function submit(pid, draft) {
   val.at = be.now();
   const res = await safeWrite(P(`scores/${pid}/${S.uid}`), val);
   S.submitting = false;
-  if (res.ok) { markSubmitted(pid); store.del(K.draft(pid)); }
+  if (res.ok) { markSubmitted(pid); store.del(K.draft(pid)); if (S.manual === pid) S.manual = null; }
   else if (res.error === 'PERMISSION_DENIED') {
     // 이미 냈거나(다른 탭) 채점이 닫혔다
     const mine = await be.get(P(`scores/${pid}/${S.uid}`)).catch(() => null);
-    if (mine) markSubmitted(pid); else S.error = '채점이 마감되어 제출되지 않았어요.';
+    if (mine) { markSubmitted(pid); if (S.manual === pid) S.manual = null; }
+    else S.error = '채점이 닫혀 제출되지 않았어요.';
   } else S.error = netMsg(res.error);
   render(true);
 }
@@ -143,22 +169,48 @@ function toast(msg) {
 function render(force = false) {
   if (!S.presenters && !S.session) return mount(root, h('div', { class: 'ph' }, msgView('불러오는 중…', [''])));
   let key, view;
-  const s = S.session || {}, phase = s.phase || 'waiting', pid = s.currentPresenterId, p = pid && S.presenters?.[pid];
+  const s = S.session || {}, phase = s.phase || 'waiting', cur = s.currentPresenterId;
+  const ds = DS(), myPid = S.me?.selfPresenterId, myN = myPid && ds.by[myPid];
+  if (S.manual && !pending().includes(S.manual)) S.manual = null;
+  const pid = S.manual || cur, p = pid && S.presenters?.[pid];
+  const sub = submittedSet();
+  const pend = () => pending(pid).join(',');
   if (!S.me) { key = `join|${S.join?.step || 'name'}`; view = joinView; }
   else if (phase === 'closed') { key = 'closed'; view = () => msgView('수고하셨습니다', ['모든 발표가 끝났어요.', h('br'), '잠시 후 시상이 있습니다.'], h('div', { class: 'big-check' }, '✓')); }
   else if (phase === 'result') { key = 'result'; view = () => msgView('시상 중입니다', ['앞 화면을 봐 주세요 🎉'], h('div', { class: 'big-check' }, '★')); }
-  else if ((phase === 'presenting' || phase === 'scoring') && p) {
-    if (pid === S.me.selfPresenterId) { key = `self|${pid}`; view = () => msgView('발표 중입니다', ['지금은 내 발표 차례예요.', h('br'), '본인 발표는 채점하지 않습니다.']); }
-    else if (p.scored === false) { key = `ex|${pid}`; view = () => msgView('발표 중입니다', [`${p.name} 님 발표`, h('br'), '이 발표는 채점하지 않습니다.']); }
-    else if (submittedSet().has(pid)) { key = `done|${pid}`; view = () => msgView('제출 완료', [`${p.name} 님 채점이 저장됐어요.`, h('br'), '다음 발표를 기다려 주세요.'], h('div', { class: 'big-check' }, '✓')); }
-    else { key = `score|${pid}|${phase}|${S.submitting}|${S.error}`; view = () => scoreView(pid, p, phase === 'scoring'); }
-  } else { key = 'wait'; view = () => msgView('다음 발표를 기다려 주세요', ['발표가 시작되면 채점표가 자동으로 열립니다.']); }
+  else if (phase === 'live' && p) {
+    if (pid === myPid) { key = `self|${pid}|${pend()}`; view = () => msgView('발표 중입니다', ['지금은 내 발표 차례예요.', h('br'), '본인 발표는 채점하지 않습니다.'], undefined, chips(pid)); }
+    else if (p.scored === false) { key = `ex|${pid}|${pend()}`; view = () => msgView('발표 중입니다', [`${p.name} 님 발표`, h('br'), '이 발표는 채점하지 않습니다.'], undefined, chips(pid)); }
+    else if (sub.has(pid)) { key = `done|${pid}|${pend()}`; view = () => msgView('제출 완료', [`${p.name} 님 채점이 저장됐어요.`, h('br'), '다음 발표가 시작되면 자동으로 열려요.'], h('div', { class: 'big-check' }, '✓'), chips(pid)); }
+    else { key = `score|${pid}|${!!S.manual}|${S.submitting}|${S.error}|${pend()}`; view = () => scoreView(pid, p, !S.manual); }
+  }
+  else {
+    const drawn = ds.N - ds.free.length;
+    key = `wait|${myN}|${drawn}`;
+    view = () => msgView(myN ? `내 발표 순서 ${myN}번` : '곧 시작합니다',
+      ['발표가 시작되면 채점표가 자동으로 열립니다.', h('br'),
+        h('span', { class: 'dim' }, myPid && !myN ? '발표 순서는 입구 아이패드에서 뽑아 주세요' : `발표 순서 추첨 ${drawn} / ${ds.N}`)],
+      myN ? h('div', { class: 'my-ord' }, ball(myN)) : undefined);
+  }
   if (!force && key === S.viewKey) return; // 같은 화면이면 다시 그리지 않는다 (슬라이더·입력 보호)
   S.viewKey = key;
   const nodes = view();
   if (S.me && !key.startsWith('join')) nodes.push(h('div', { style: { textAlign: 'center' } }, h('button', { class: 'linkbtn', onclick: () => { S.me = null; S.join = { step: 'name' }; store.del(K.me()); render(true); } }, '이름 바꾸기')));
   mount(root, h('div', { class: 'ph' }, nodes));
   window.scrollTo(0, 0);
+}
+
+// 다른 기기·탭에서 이미 낸 채점을 서버에서 확인 (발표마다 한 번)
+const checked = new Set();
+async function syncSubmitted() {
+  if (!S.me) return;
+  const sub = submittedSet();
+  const ids = Object.keys(S.session?.opened || {}).filter(pid => !sub.has(pid) && !checked.has(pid));
+  await Promise.all(ids.map(async pid => {
+    checked.add(pid);
+    const mine = await be.get(P(`scores/${pid}/${S.uid}`)).catch(() => { checked.delete(pid); return null; });
+    if (mine) markSubmitted(pid);
+  }));
 }
 
 async function main() {
@@ -175,7 +227,7 @@ async function main() {
   // 진행자가 “전체 초기화”로 내 입장 기록을 지우면 같은 이름으로 다시 등록한다 (다시 입장할 필요 없음)
   be.watch(P(`raters/${S.uid}`), async v => {
     if (v || !S.me) return;
-    store.del(K.sub());
+    store.del(K.sub()); checked.clear();
     await safeWrite(P(`raters/${S.uid}`), S.me);
     be.presence(P(`presence/${S.uid}`), presenceOf(S.me));
     render(true);
@@ -183,15 +235,13 @@ async function main() {
   onConnection(on => { S.online = on; document.querySelector('.ph-top .conn')?.classList.toggle('on', on); });
   const fail = e => mount(root, h('div', { class: 'ph' }, msgView('아직 열리지 않았어요', ['진행자에게 알려 주세요.', h('br'), String(e?.code || e?.message || e)])));
   be.watch(P('presenters'), v => { S.presenters = v || {}; render(); }, fail);
+  be.watch(P('draw'), v => { S.draw = v || {}; render(); }, () => {});
+  let lastCur = null;
   be.watch(P('session'), async v => {
     S.session = v || {};
-    const pid = S.session.currentPresenterId;
-    // 다른 기기·탭에서 이미 냈는지 서버에서 확인
-    if (S.me && pid && !submittedSet().has(pid)) {
-      const mine = await be.get(P(`scores/${pid}/${S.uid}`)).catch(() => null);
-      if (mine) markSubmitted(pid);
-    }
-    S.error = null;
+    // 진행자가 다음 발표자를 누르면 놓친 채점 보던 것도 접고 지금 발표로 간다
+    if (S.session.currentPresenterId !== lastCur) { lastCur = S.session.currentPresenterId; S.manual = null; S.error = null; }
+    await syncSubmitted();
     render();
   }, fail);
 }

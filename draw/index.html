@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>발표 순서 뽑기 · AI 교육과정 성과공유회</title>
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#121538">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="../css/font-gmarket.css">
+<style>
+/* 입구 아이패드용 발표 순서 뽑기.
+   디자인은 X배너(261201_AI교육과정성과공유회_x배너) 그대로: 남색 밤 · 보라 빛기둥 · 점 물결 배경, 마젠타 포인트, 흰 굵은 제목, 아래 밝은 로고 판.
+   소리 없음. 뽑은 번호는 평가앱 DB(ev35/draw)에 바로 들어가 빔 화면 발표 순서판과 진행 순서가 된다. */
+:root{
+  --pink:#E4007F; --hl:#FF4FA8; --muted:#C3BEDF; --panel:rgba(10,12,40,.52); --line:rgba(255,255,255,.14);
+  --band:linear-gradient(90deg,#c9cbd6 0%,#d3cbe2 50%,#e8c7dd 100%);
+  --bar:linear-gradient(90deg,#4A2C8D 0%,#6A2FA0 18%,#9333EA 36%,#C23C9A 56%,#E4007F 74%,#E84041 88%,#F19150 100%);
+  --display:"GmarketSans","Pretendard Variable",Pretendard,-apple-system,"Apple SD Gothic Neo",sans-serif;
+  --body:"Pretendard Variable",Pretendard,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --u:min(1vw,1.3333vh);   /* 4:3 화면 기준 1단위 */
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden}
+body{font-family:var(--body);color:#fff;background:#12153a url(../assets/xb-bg-43.jpg) center/cover no-repeat;
+  -webkit-font-smoothing:antialiased;word-break:keep-all;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none}
+
+.k{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto}
+
+/* 머리: 왼쪽 배너 로고타입, 오른쪽 '발표 순서 뽑기' */
+.k-head{display:flex;align-items:flex-end;justify-content:space-between;gap:calc(var(--u)*3);padding:calc(var(--u)*2.4) calc(var(--u)*4) calc(var(--u)*1.2)}
+.xb-mark{display:flex;flex-direction:column;align-items:flex-start;gap:calc(var(--u)*.8)}
+.xb-mark img{display:block;width:auto}
+.xb-mark .kick{height:calc(var(--u)*3)}
+.xb-mark .ttl{height:calc(var(--u)*7.2)}
+.k-ttl{text-align:right}
+.k-ttl h1{font-family:var(--display);font-weight:700;font-size:calc(var(--u)*4.8);line-height:1.1;display:flex;align-items:center;justify-content:flex-end;gap:calc(var(--u)*1.4)}
+.k-ttl h1::before{content:"";width:calc(var(--u)*3.2);height:calc(var(--u)*.55);background:var(--pink)}
+.k-ttl p{margin-top:calc(var(--u)*1);font-size:calc(var(--u)*1.85);color:var(--muted);font-weight:600}
+.k-ttl p b{color:#fff}
+
+/* 가운데: ① 이름 ② 뽑기 */
+.k-main{display:grid;grid-template-columns:1.3fr 1fr;gap:calc(var(--u)*2.4);padding:calc(var(--u)*.6) calc(var(--u)*4) 0;min-height:0}
+.pn{background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--u)*1.6);padding:calc(var(--u)*1.8) calc(var(--u)*2.2);min-height:0;display:flex;flex-direction:column}
+.pn h2{display:flex;align-items:center;gap:calc(var(--u)*1);font-size:calc(var(--u)*2.1);font-weight:800;margin-bottom:calc(var(--u)*1.3)}
+.pn h2 .st{display:grid;place-items:center;width:calc(var(--u)*3);height:calc(var(--u)*3);border-radius:50%;background:var(--pink);font-family:var(--display);font-size:calc(var(--u)*1.6);font-weight:700}
+.pn h2 small{margin-left:auto;font-size:calc(var(--u)*1.5);color:var(--muted);font-weight:600}
+
+.names{display:grid;grid-template-columns:repeat(4,1fr);gap:calc(var(--u)*.9);align-content:start;overflow:auto;min-height:0;padding:calc(var(--u)*.4)}
+.nmb{height:calc(var(--u)*5.8);border-radius:calc(var(--u)*1.1);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.24);
+  font-family:var(--display);font-weight:700;font-size:calc(var(--u)*2.5);letter-spacing:-.02em;transition:background .2s,box-shadow .2s,transform .1s}
+.nmb:active{transform:scale(.96)}
+.nmb.sel{background:linear-gradient(135deg,#E4007F,#7B34AE);border-color:transparent;box-shadow:0 0 0 calc(var(--u)*.3) #fff,0 0 calc(var(--u)*2.6) rgba(228,0,127,.65)}
+.nmb:disabled{opacity:.45}
+.empty{grid-column:1/-1;padding:calc(var(--u)*4) 0;text-align:center;font-size:calc(var(--u)*2.2);color:var(--muted);font-weight:700}
+
+.go-pn{align-items:center}
+.go-pn h2{align-self:stretch}
+.go-body{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:calc(var(--u)*1.4)}
+.dial{position:relative;width:calc(var(--u)*15);height:calc(var(--u)*15);flex:none;border-radius:50%;display:grid;place-items:center;
+  border:calc(var(--u)*.35) dashed rgba(255,255,255,.32);font-family:var(--display);font-weight:700;color:rgba(255,255,255,.5);font-size:calc(var(--u)*7)}
+.dial.on{border:0;background:var(--c);color:#fff;font-size:calc(var(--u)*8.6);box-shadow:0 calc(var(--u)*.6) calc(var(--u)*2.4) rgba(0,0,0,.4)}
+.dial.land{animation:land .7s cubic-bezier(.3,1.6,.5,1)}
+.dial.land::after{content:"";position:absolute;inset:calc(var(--u)*-1.2);border-radius:50%;border:calc(var(--u)*.4) solid #fff;opacity:0;animation:ring 1s ease-out}
+@keyframes land{0%{transform:scale(.7)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+@keyframes ring{0%{opacity:.9;transform:scale(.9)}100%{opacity:0;transform:scale(1.35)}}
+.go-r{width:100%;display:flex;flex-direction:column;gap:calc(var(--u)*1.2)}
+.go{width:100%;min-height:calc(var(--u)*7.2);border-radius:calc(var(--u)*1.4);background:var(--bar);font-family:var(--display);font-weight:700;font-size:calc(var(--u)*3.2);
+  box-shadow:0 calc(var(--u)*.6) calc(var(--u)*2) rgba(228,0,127,.35);transition:transform .1s,opacity .2s}
+.go:active{transform:scale(.98)}
+.go:disabled{background:rgba(255,255,255,.1);color:rgba(255,255,255,.45);box-shadow:none}
+.go.ready{animation:breathe 1.6s ease-in-out infinite}
+@keyframes breathe{50%{box-shadow:0 0 0 calc(var(--u)*.5) rgba(255,255,255,.65),0 calc(var(--u)*.6) calc(var(--u)*2.6) rgba(228,0,127,.6)}}
+.hint{min-height:1.4em;font-size:calc(var(--u)*1.8);color:var(--muted);font-weight:600;text-align:center}
+.hint.err{color:#ffb0c8}
+
+/* 아래: 발표 순서판 */
+.k-board{margin:calc(var(--u)*1.6) calc(var(--u)*4) calc(var(--u)*1.6);padding:calc(var(--u)*1.3) calc(var(--u)*1.8) calc(var(--u)*1.5);background:var(--panel);border:1px solid var(--line);border-radius:calc(var(--u)*1.6)}
+.bh{display:flex;align-items:center;gap:calc(var(--u)*.9);font-size:calc(var(--u)*1.6);font-weight:800;margin-bottom:calc(var(--u)*1)}
+.bh::before{content:"";width:calc(var(--u)*2);height:calc(var(--u)*.35);background:var(--pink)}
+.bh span{color:var(--muted);font-weight:600}
+.bh .net{margin-left:auto;font-style:normal;font-size:calc(var(--u)*1.3);color:#7ee2a8;font-weight:700}
+.bh .net.off{color:#ff9db8}
+.board{display:grid;grid-template-columns:repeat(var(--cols,14),minmax(0,1fr));gap:calc(var(--u)*.8) calc(var(--u)*.4)}
+.slot{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*.45);min-width:0}
+.slot .sb{display:grid;place-items:center;width:calc(var(--u)*4.4);height:calc(var(--u)*4.4)}
+.slot .sb .ball{font-size:calc(var(--u)*4.4)}
+.slot .sb i{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;border:calc(var(--u)*.16) dashed rgba(255,255,255,.34);color:rgba(255,255,255,.5);font-style:normal;font-family:var(--display);font-weight:700;font-size:calc(var(--u)*1.7)}
+.slot .nm{font-size:calc(var(--u)*1.45);font-weight:800;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.3em}
+.slot.new .sb{animation:land .8s cubic-bezier(.3,1.6,.5,1)}
+.slot.new .sb .ball{box-shadow:0 0 0 calc(var(--u)*.25) #fff,0 0 calc(var(--u)*2) rgba(228,0,127,.85)}
+
+/* 번호 — X배너 AI 막대 7색 */
+.ball{--c:#E4007F;display:inline-grid;place-items:center;width:1em;height:1em;border-radius:50%;flex:none;background:var(--c);box-shadow:0 .05em .16em rgba(0,0,0,.35)}
+.ball b{font-family:var(--display);font-weight:700;font-size:.48em;line-height:1;color:#fff;letter-spacing:-.03em}
+.ball.c0{--c:#5B2E9E}.ball.c1{--c:#7B34AE}.ball.c2{--c:#A23BB0}.ball.c3{--c:#C9349A}.ball.c4{--c:#E4007F}.ball.c5{--c:#E8414A}.ball.c6{--c:#EE7F45}
+
+/* 밝은 로고 판 */
+.xb-band{height:calc(var(--u)*5.8);background:var(--band);display:flex;align-items:center;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+.xb-band img{height:calc(var(--u)*2.9);width:auto;display:block}
+
+/* 결과 크게 */
+.rv{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(8,10,34,.66);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);opacity:0;transition:opacity .35s}
+.rv.show{opacity:1}
+.rv-card{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;min-width:min(86vw,calc(var(--u)*64));max-width:92vw;padding:calc(var(--u)*4) calc(var(--u)*6) calc(var(--u)*3.4);
+  border-radius:calc(var(--u)*2.4);background:#12153a url(../assets/xb-bg-43.jpg) center/cover;border:1px solid rgba(255,255,255,.2);box-shadow:0 calc(var(--u)*2) calc(var(--u)*7) rgba(0,0,0,.6);
+  transform:scale(.85);transition:transform .5s cubic-bezier(.2,1.5,.4,1);overflow:hidden}
+.rv.show .rv-card{transform:none}
+.rv-card::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(var(--u)*.7);background:var(--bar)}
+.rv-card .ball{font-size:calc(var(--u)*15)}
+.rv-card small{margin-top:calc(var(--u)*2);font-family:var(--display);font-weight:500;font-size:calc(var(--u)*2.8);color:var(--hl)}
+.rv-card .rn{margin-top:calc(var(--u)*.6);font-family:var(--display);font-weight:700;font-size:calc(var(--u)*8.4);line-height:1.1;text-shadow:0 calc(var(--u)*.4) calc(var(--u)*2.4) rgba(10,8,40,.55)}
+.rv-card .rp{margin-top:calc(var(--u)*1.6);font-size:calc(var(--u)*2.3);font-weight:700;line-height:1.35;border-left:calc(var(--u)*.4) solid var(--pink);padding-left:calc(var(--u)*1.2);text-align:left}
+.rv-card .rp span{color:var(--muted);font-weight:600}
+.rv-card .note{margin-top:calc(var(--u)*1.4);font-size:calc(var(--u)*1.7);color:var(--muted)}
+.rv-card .ok{margin-top:calc(var(--u)*2.6);min-width:calc(var(--u)*22);height:calc(var(--u)*6.2);border-radius:calc(var(--u)*1.2);background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);font-family:var(--display);font-weight:700;font-size:calc(var(--u)*2.3)}
+
+/* 관리 (진행 요원) */
+.gear{position:fixed;right:calc(var(--u)*1.2);top:calc(var(--u)*1.2);width:calc(var(--u)*4.4);height:calc(var(--u)*4.4);border-radius:50%;opacity:.35;font-size:calc(var(--u)*2.2);display:grid;place-items:center;z-index:20}
+.gear:active{opacity:.8}
+.md{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(5,6,26,.7)}
+.md-card{width:min(92vw,560px);background:#171a45;border:1px solid var(--line);border-radius:18px;padding:24px;display:flex;flex-direction:column;gap:12px}
+.md-card h3{font-size:20px;display:flex;align-items:center;gap:10px}
+.md-card h3 small{margin-left:auto;font-size:13px;color:var(--muted);font-weight:600}
+.md-card p{font-size:14px;color:var(--muted);line-height:1.55}
+.mb{min-height:54px;border-radius:12px;font-size:16px;font-weight:700;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06)}
+.mb.warn{border-color:rgba(255,120,150,.55);color:#ffb3c6}
+.mb.main{background:var(--bar);border:0}
+.mb:disabled{opacity:.4}
+.demo{position:fixed;top:6px;left:6px;z-index:99;background:#FFB547;color:#000;font:800 11px sans-serif;padding:3px 8px;border-radius:6px}
+
+/* 세로로 세운 아이패드: 이름·뽑기를 위아래로, 순서판은 두 줄 */
+@media (orientation:portrait){
+  :root{--u:min(1.25vw,1vh)}
+  .k-main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}
+  .go-body{flex-direction:row;justify-content:center;gap:calc(var(--u)*3)}
+  .go-r{flex:1;width:auto}
+  .dial{width:calc(var(--u)*14);height:calc(var(--u)*14)}
+  .nmb{height:calc(var(--u)*7.6);font-size:calc(var(--u)*2.8)}
+}
+</style>
+</head>
+<body>
+<div class="k">
+  <header class="k-head">
+    <div class="xb-mark">
+      <img class="kick" src="../assets/xb-kicker.png" alt="2026 군-학 연계교육(후반기)">
+      <img class="ttl" src="../assets/xb-title.png" alt="AI 교육과정 성과공유회">
+    </div>
+    <div class="k-ttl">
+      <h1>발표 순서 뽑기</h1>
+      <p><b>내 이름</b>을 누르고 <b>뽑기</b>를 누르세요</p>
+    </div>
+  </header>
+
+  <main class="k-main">
+    <section class="pn">
+      <h2><span class="st">1</span>내 이름을 눌러 주세요<small id="leftN"></small></h2>
+      <div class="names" id="names"></div>
+    </section>
+    <section class="pn go-pn">
+      <h2><span class="st">2</span>순서 뽑기</h2>
+      <div class="go-body">
+        <div class="dial" id="dial">?</div>
+        <div class="go-r">
+          <button class="go" id="go" type="button" disabled>뽑기</button>
+          <div class="hint" id="hint">연결 중…</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <section class="k-board">
+    <div class="bh">발표 순서 <span id="cnt"></span><em class="net off" id="net">연결 중</em></div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <footer class="xb-band"><img src="../assets/xb-logos.png" alt="한국IT서비스산업협회 · 전북대학교 SW중심대학사업단 · 제35보병사단 · 라인교육연구소"></footer>
+</div>
+
+<button class="gear" id="gear" type="button" aria-label="관리">⚙</button>
+<div class="rv" id="rv" hidden></div>
+<div class="md" id="md" hidden></div>
+
+<script type="module">
+import { init, safeWrite, onConnection, P, DEMO } from '../js/db.js';
+import { drawState } from '../js/roster.js';
+import { claimSlot, releaseSlot } from '../js/draw.js';
+import { h, ball } from '../js/ui.js';
+
+const $ = id => document.getElementById(id);
+const D = { presenters: null, draw: null, online: false };
+let st = drawState({}, {}), sel = null, busy = false, newN = null, err = '', idleT = 0, rvT = 0;
+const ready = () => !!(D.presenters && D.draw);
+const nameOf = pid => D.presenters?.[pid]?.name || '';
+const colorOf = n => ['#5B2E9E', '#7B34AE', '#A23BB0', '#C9349A', '#E4007F', '#E8414A', '#EE7F45'][(Math.max(1, n) - 1) % 7];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- 그리기 ---------- */
+function renderNames() {
+  if (sel && !st.undrawn.includes(sel)) sel = null;
+  const box = $('names');
+  box.replaceChildren(...st.undrawn.map(pid => h('button', {
+    type: 'button', class: `nmb${pid === sel ? ' sel' : ''}`, disabled: busy,
+    onclick: () => { if (busy) return; closeReveal(); sel = pid === sel ? null : pid; err = ''; poke(); renderNames(); renderGo(); }
+  }, nameOf(pid))));
+  if (!st.undrawn.length) box.append(h('div', { class: 'empty' }, ready() ? '모든 발표자가 순서를 뽑았어요' : '명단을 불러오는 중…'));
+  $('leftN').textContent = ready() && st.undrawn.length ? `남은 ${st.undrawn.length}명` : '';
+}
+function renderGo() {
+  const ok = ready() && D.online !== false, left = st.free.length;
+  const go = $('go');
+  go.disabled = busy || !ok || !sel || !left;
+  go.textContent = busy ? '뽑는 중…' : sel ? `${nameOf(sel)} 님 뽑기` : ready() && !left ? '모두 뽑았어요' : '뽑기';
+  go.classList.toggle('ready', !!sel && !busy && ok);
+  const hint = $('hint');
+  hint.classList.toggle('err', !!err || (ready() && !D.online));
+  hint.textContent = err || (!ready() ? '연결 중…' : !D.online ? '인터넷 연결이 끊겼어요' : busy ? '번호를 고르고 있어요' : sel ? '위 버튼을 눌러 주세요' : left ? '먼저 내 이름을 누르세요' : '');
+}
+function renderBoard() {
+  const portrait = matchMedia('(orientation:portrait)').matches;
+  $('board').style.setProperty('--cols', portrait || st.N > 16 ? Math.ceil(st.N / 2) : st.N);
+  $('board').replaceChildren(...st.slots.map(s => h('div', { class: `slot${s.pid && s.n === newN ? ' new' : ''}` },
+    h('span', { class: 'sb' }, s.pid ? ball(s.n) : h('i', {}, String(s.n))),
+    h('span', { class: 'nm' }, s.pid ? nameOf(s.pid) : ''))));
+  const drawn = st.N - st.free.length;
+  $('cnt').textContent = ready() ? `· ${drawn} / ${st.N} 뽑음` : '';
+}
+function renderNet() { $('net').textContent = D.online ? '● 연결됨' : '○ 연결 끊김'; $('net').classList.toggle('off', !D.online); }
+function renderAll() { renderNames(); renderGo(); renderBoard(); }
+function setDial(n, land = false) {
+  const d = $('dial');
+  if (n == null) { d.className = 'dial'; d.textContent = '?'; d.style.removeProperty('--c'); return; }
+  d.className = `dial on${land ? ' land' : ''}`; d.style.setProperty('--c', colorOf(n)); d.textContent = n;
+}
+
+/* 이름만 눌러 두고 떠난 경우 40초 뒤 풀기 */
+function poke() { clearTimeout(idleT); idleT = setTimeout(() => { if (!busy && sel) { sel = null; renderNames(); renderGo(); } }, 40000); }
+
+/* ---------- 뽑기 ---------- */
+const withTimeout = (p, ms) => Promise.race([p, sleep(ms).then(() => ({ ok: false, error: 'TIMEOUT' }))]);
+async function doDraw() {
+  if (busy || !sel || !ready()) return;
+  const pid = sel, pool = st.free.length ? st.free.slice() : [1];
+  busy = true; err = ''; closeReveal(); renderNames(); renderGo();
+  // DB에 먼저 번호를 잡고, 그동안 숫자가 빠르게 돌다가 잡힌 번호에 멈춘다
+  let res = null;
+  const claim = withTimeout(claimSlot(pid, D.presenters), 15000)
+    .catch(e => ({ ok: false, error: e?.code || e?.message || 'ERROR' }))
+    .then(r => { res = r; });
+  const t0 = performance.now();
+  let last = null;
+  const pick = (avoid = []) => { let n, k = 0; do { n = pool[Math.floor(Math.random() * pool.length)]; } while (pool.length > avoid.length && avoid.includes(n) && ++k < 20); return n; };
+  while (!res || performance.now() - t0 < 2000) {
+    last = pick([last]); setDial(last);
+    await sleep(60 + 50 * Math.min(1, (performance.now() - t0) / 2000));
+  }
+  await claim;
+  if (!res.ok) {
+    busy = false; setDial(null);
+    err = res.error === 'FULL' ? '남은 번호가 없어요. 진행 요원에게 알려 주세요.' : res.error === 'TIMEOUT' ? '인터넷이 느려요. 다시 눌러 주세요.' : `뽑지 못했어요 (${res.error}). 다시 눌러 주세요.`;
+    st = drawState(D.presenters || {}, D.draw || {}); renderAll(); return;
+  }
+  // 천천히 멈추기
+  for (const ms of [140, 200, 280, 380]) { last = pick([last, res.n]); setDial(last); await sleep(ms); }
+  setDial(res.n, true);
+  await sleep(700);
+  busy = false; sel = null; newN = res.n;
+  st = drawState(D.presenters || {}, D.draw || {});
+  renderAll();
+  showReveal(pid, res.n, res.already);
+}
+
+function showReveal(pid, n, already) {
+  const p = D.presenters?.[pid] || {};
+  const rv = $('rv');
+  rv.replaceChildren(h('div', { class: 'rv-card' },
+    ball(n),
+    h('small', {}, `${n}번째 발표`),
+    h('div', { class: 'rn' }, `${p.name || ''} 님`),
+    p.title ? h('div', { class: 'rp' }, h('span', {}, '프로젝트명 : '), p.title) : null,
+    h('div', { class: 'note' }, already ? '이미 뽑은 번호예요' : '앞 화면 발표 순서판에도 바로 올라갑니다'),
+    h('button', { class: 'ok', type: 'button', onclick: closeReveal }, '확인')));
+  rv.hidden = false; void rv.offsetWidth; rv.classList.add('show');
+  rv.onclick = e => { if (e.target === rv) closeReveal(); };
+  clearTimeout(rvT); rvT = setTimeout(closeReveal, 9000);
+}
+function closeReveal() {
+  clearTimeout(rvT);
+  const rv = $('rv'); if (rv.hidden) return;
+  rv.classList.remove('show'); setTimeout(() => { if (!rv.classList.contains('show')) rv.hidden = true; }, 350);
+  setDial(null); newN = null; renderBoard();
+}
+$('go').addEventListener('click', doDraw);
+
+/* ---------- 관리 (진행 요원) ---------- */
+const lastDrawn = () => Object.entries(st.by).map(([pid, n]) => ({ pid, n, at: D.draw?.at?.[pid] || 0 })).sort((a, b) => b.at - a.at || b.n - a.n)[0];
+function openAdmin() {
+  const md = $('md'), last = lastDrawn(), close = () => { md.hidden = true; };
+  const fsOn = !!document.fullscreenElement;
+  md.replaceChildren(h('div', { class: 'md-card' },
+    h('h3', {}, '관리 (진행 요원용)', h('small', {}, D.online ? '● 연결됨' : '○ 연결 끊김')),
+    h('p', {}, '뽑은 번호는 진행 화면의 발표 순서판과 같은 데이터입니다. 잘못 뽑았을 때만 쓰세요. 빠진 사람은 진행 화면에서 대신 뽑을 수도 있습니다.'),
+    h('button', { class: 'mb', type: 'button', disabled: !last, onclick: async () => {
+      if (!last || !confirm(`마지막으로 뽑은 ${nameOf(last.pid)} 님의 ${last.n}번을 지울까요?\n(그분이 다시 뽑을 수 있게 됩니다)`)) return;
+      const r = await releaseSlot(last.pid, last.n); if (!r.ok) alert(`실패: ${r.error}`); close();
+    } }, last ? `마지막 뽑기 취소 — ${nameOf(last.pid)} ${last.n}번` : '마지막 뽑기 취소'),
+    h('button', { class: 'mb warn', type: 'button', disabled: !Object.keys(st.by).length, onclick: async () => {
+      if (!confirm('발표 순서 추첨을 모두 지우고 처음부터 다시 할까요?\n진행 화면의 발표 순서판도 비워집니다.')) return;
+      const patch = {};
+      for (let n = 1; n <= st.N; n++) patch[`slots/${n}`] = null;
+      for (const pid of new Set([...Object.keys(D.presenters || {}), ...Object.keys(st.by)])) { patch[`by/${pid}`] = null; patch[`at/${pid}`] = null; }
+      const r = await safeWrite(P('draw'), patch, { mode: 'update', verify: false }); if (!r.ok) alert(`실패: ${r.error}`); close();
+    } }, '처음부터 다시 (전부 지우기)'),
+    document.documentElement.requestFullscreen ? h('button', { class: 'mb', type: 'button', onclick: () => { (fsOn ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); close(); } }, fsOn ? '전체 화면 끄기' : '전체 화면') : null,
+    h('button', { class: 'mb', type: 'button', onclick: () => location.reload() }, '새로고침'),
+    h('button', { class: 'mb main', type: 'button', onclick: close }, '닫기')));
+  md.hidden = false;
+  md.onclick = e => { if (e.target === md) close(); };
+}
+$('gear').addEventListener('click', openAdmin);
+
+/* ---------- 시작 ---------- */
+if (DEMO) document.body.append(h('div', { class: 'demo' }, 'DEMO'));
+renderAll();
+addEventListener('resize', renderBoard);
+const upd = () => {
+  if (busy) return;   // 뽑는 동안은 화면을 바꾸지 않는다 (결과가 미리 보이지 않게)
+  st = drawState(D.presenters || {}, D.draw || {});
+  renderAll();
+};
+try {
+  const be = await init(); await be.signIn();
+  onConnection(on => { D.online = on; renderNet(); renderGo(); });
+  const fail = e => { err = `데이터를 읽을 수 없어요 (${e?.code || e?.message || e}). 진행 요원에게 알려 주세요.`; renderGo(); };
+  be.watch(P('presenters'), v => { D.presenters = v || {}; upd(); }, fail);
+  be.watch(P('draw'), v => { D.draw = v || {}; upd(); }, fail);
+} catch (e) { err = `인터넷에 연결할 수 없어요. 와이파이·데이터를 확인하고 새로고침해 주세요. (${e?.code || e?.message || e})`; renderGo(); }
+</script>
+</body>
+</html>

@@ -56,6 +56,30 @@
         ".read": true,
         ".write": "auth != null"
       },
+      "draw": {
+        ".read": true,
+        "slots": {
+          "$n": {
+            ".write": "auth != null && (!data.exists() || !newData.exists())",
+            ".validate": "newData.isString() && newData.val().length <= 40 && $n.matches(/^[1-9][0-9]?$/)"
+          }
+        },
+        "by": {
+          "$pid": {
+            ".write": "auth != null && (!data.exists() || !newData.exists())",
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 99 && newData.val() % 1 === 0"
+          }
+        },
+        "at": {
+          "$pid": {
+            ".write": "auth != null && (!data.exists() || !newData.exists())",
+            ".validate": "newData.isNumber()"
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      },
       "presence": {
         ".read": true,
         "$uid": {
@@ -73,7 +97,7 @@
         ".read": "auth != null",
         "$pid": {
           "$uid": {
-            ".write": "auth != null && (!newData.exists() || (auth.uid === $uid && !data.exists() && newData.exists() && root.child('ev35/session/phase').val() === 'scoring' && root.child('ev35/session/currentPresenterId').val() === $pid && root.child('ev35/presenters').child($pid).child('scored').val() !== false && root.child('ev35/raters').child($uid).child('selfPresenterId').val() !== $pid))",
+            ".write": "auth != null && (!newData.exists() || (auth.uid === $uid && !data.exists() && newData.exists() && root.child('ev35/session/phase').val() === 'live' && root.child('ev35/session/opened').child($pid).val() === true &&root.child('ev35/presenters').child($pid).child('scored').val() !== false && root.child('ev35/raters').child($uid).child('selfPresenterId').val() !== $pid))",
             ".validate": "newData.hasChildren(['value','capability','creativity','growth','at'])",
             "value": {
               ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10 && newData.val() % 1 === 0"
