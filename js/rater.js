@@ -1,0 +1,157 @@
+// rater.js — ① 교육생 휴대폰 평가 화면
+import { init, safeWrite, onConnection, P, DEMO } from './db.js';
+import { ITEMS, DEFAULT_SCORE, EVENT } from './config.js';
+import { h, aiMark, mount, store } from './ui.js';
+
+const root = document.getElementById('app');
+const S = { uid: null, me: null, session: null, presenters: null, online: false, submitting: false, error: null, viewKey: '' };
+const K = { me: () => `ev35:me:${S.uid}`, sub: () => `ev35:sub:${S.uid}`, draft: pid => `ev35:draft:${S.uid}:${pid}` };
+let be;
+
+const submittedSet = () => new Set(store.get(K.sub(), []));
+const markSubmitted = pid => store.set(K.sub(), [...submittedSet().add(pid)]);
+
+function top() {
+  return h('div', { class: 'ph-top' },
+    aiMark('성과공유회'),
+    h('span', { class: `conn${S.online ? ' on' : ''}` }, S.me ? S.me.name : (S.online ? '연결됨' : '연결 중')));
+}
+
+// ── 입장 ──────────────────────────────────────────────────
+function joinView() {
+  const list = Object.entries(S.presenters || {}).sort((a, b) => (a[1].order ?? 99) - (b[1].order ?? 99));
+  const name = h('input', { class: 'field', placeholder: '이름', maxLength: 20, autocomplete: 'name', value: S.me?.name || '' });
+  const sel = h('select', { class: 'field', style: { display: S.me?.selfPresenterId ? '' : 'none' } },
+    h('option', { value: '' }, '내 발표를 고르세요'),
+    list.map(([pid, p]) => h('option', { value: pid, selected: S.me?.selfPresenterId === pid }, `${p.name} · ${p.title}`)));
+  const chk = h('input', { type: 'checkbox', checked: !!S.me?.selfPresenterId, onchange: () => { sel.style.display = chk.checked ? '' : 'none'; } });
+  const btn = h('button', { class: 'btn main', onclick: async () => {
+    const n = name.value.trim();
+    if (!n) { name.focus(); return toast('이름을 적어 주세요'); }
+    if (chk.checked && !sel.value) return toast('내 발표를 골라 주세요');
+    btn.disabled = true; btn.textContent = '입장 중…';
+    const me = { name: n, selfPresenterId: chk.checked ? sel.value : null, joinedAt: Date.now() };
+    const res = await safeWrite(P(`raters/${S.uid}`), me);
+    if (!res.ok) { btn.disabled = false; btn.textContent = '입장하기'; return toast(netMsg(res.error)); }
+    S.me = me; store.set(K.me(), me);
+    be.presence(P(`presence/${S.uid}`), { name: n, self: me.selfPresenterId || null });
+    render(true);
+  } }, '입장하기');
+  name.addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
+  return [top(), h('div', { class: 'join' },
+    h('h1', {}, '평가에 참여해 주세요'),
+    h('p', {}, '이름만 적으면 됩니다.', h('br'), '발표가 바뀌면 화면이 알아서 넘어가요.'),
+    name,
+    h('label', { class: 'chk' }, chk, '저는 오늘 발표합니다'),
+    sel),
+    h('div', { class: 'hint' }, '와이파이를 끄고 데이터로 접속해 주세요'),
+    btn];
+}
+
+// ── 대기·안내 화면 ───────────────────────────────────────
+const msgView = (title, body, icon = h('div', { class: 'pulse' })) => [top(), h('div', { class: 'center' }, icon, h('h2', {}, title), h('p', {}, ...body))];
+
+// ── 채점 ──────────────────────────────────────────────────
+function scoreView(pid, p, open) {
+  const draft = store.get(K.draft(pid), null) || Object.fromEntries(ITEMS.map(i => [i.key, DEFAULT_SCORE]));
+  const totalEl = h('span', { class: 'n' });
+  const save = () => store.set(K.draft(pid), draft);
+  const setTotal = () => { totalEl.replaceChildren(String(ITEMS.reduce((a, i) => a + draft[i.key], 0)), h('small', {}, ' / 40')); };
+  setTotal();
+  const items = ITEMS.map(it => {
+    const em = h('em', {}, String(draft[it.key]));
+    const r = h('input', { type: 'range', min: 1, max: 10, step: 1, value: draft[it.key], 'aria-label': it.label });
+    const paint = () => r.style.setProperty('--p', `${((draft[it.key] - 1) / 9) * 100}%`);
+    paint();
+    r.addEventListener('input', () => { draft[it.key] = Number(r.value); em.textContent = r.value; paint(); setTotal(); save(); });
+    return h('div', { class: 'card it' }, h('div', { class: 'h' }, h('b', {}, it.label), em), h('p', {}, it.desc), r,
+      h('div', { class: 'ticks' }, ...Array.from({ length: 10 }, (_, i) => h('span', {}, String(i + 1)))));
+  });
+  const cmt = h('textarea', { class: 'field', rows: 1, maxLength: 100, placeholder: '한 줄 응원 (선택)', value: draft.comment || '' });
+  cmt.addEventListener('input', () => { draft.comment = cmt.value; save(); });
+  const btn = h('button', { class: 'btn main', disabled: !open || S.submitting, onclick: () => submit(pid, draft) },
+    S.submitting ? '보내는 중…' : open ? '제출하기' : '발표가 끝나면 제출할 수 있어요');
+  return [top(),
+    h('div', { class: 'who' }, h('div', { class: 'lab' }, open ? '채점 마무리' : '지금 발표'), h('div', { class: 'name chrome' }, p.name), h('div', { class: 'title' }, p.title)),
+    h('div', { class: 'card total' }, h('span', { style: { color: 'var(--text-dim)', fontSize: '14px' } }, '합계'), totalEl),
+    h('div', { class: 'items' }, items, cmt),
+    h('div', { class: 'submitbar' },
+      S.error ? h('div', { class: 'hint', style: { color: '#ffb0b0' } }, S.error) : h('div', { class: 'hint' }, open ? '시간 제한 없음 · 제출 후에는 고칠 수 없어요' : '점수는 미리 매겨 두어도 됩니다'),
+      btn)];
+}
+
+async function submit(pid, draft) {
+  if (S.submitting) return;
+  S.submitting = true; S.error = null; render(true);
+  const val = Object.fromEntries(ITEMS.map(i => [i.key, draft[i.key]]));
+  const c = (draft.comment || '').trim().slice(0, 100);
+  if (c) val.comment = c;
+  val.at = be.now();
+  const res = await safeWrite(P(`scores/${pid}/${S.uid}`), val);
+  S.submitting = false;
+  if (res.ok) { markSubmitted(pid); store.del(K.draft(pid)); }
+  else if (res.error === 'PERMISSION_DENIED') {
+    // 이미 냈거나(다른 탭) 채점이 닫혔다
+    const mine = await be.get(P(`scores/${pid}/${S.uid}`)).catch(() => null);
+    if (mine) markSubmitted(pid); else S.error = '채점이 마감되어 제출되지 않았어요.';
+  } else S.error = netMsg(res.error);
+  render(true);
+}
+
+const netMsg = code => code === 'TIMEOUT' ? '신호가 약해요. 잠시 뒤 다시 눌러 주세요.' : code === 'PERMISSION_DENIED' ? '권한이 없어요. 새로고침해 주세요.' : `전송 실패 (${code}). 다시 눌러 주세요.`;
+
+function toast(msg) {
+  document.querySelector('.toast')?.remove();
+  const t = h('div', { class: 'toast' }, msg); document.body.append(t); setTimeout(() => t.remove(), 2600);
+}
+
+// ── 화면 고르기 ──────────────────────────────────────────
+function render(force = false) {
+  if (!S.presenters && !S.session) return mount(root, h('div', { class: 'ph' }, msgView('불러오는 중…', [''])));
+  let key, view;
+  const s = S.session || {}, phase = s.phase || 'waiting', pid = s.currentPresenterId, p = pid && S.presenters?.[pid];
+  if (!S.me) { key = 'join'; view = joinView; }
+  else if (phase === 'closed') { key = 'closed'; view = () => msgView('수고하셨습니다', ['모든 발표가 끝났어요.', h('br'), '잠시 후 시상이 있습니다.'], h('div', { class: 'big-check' }, '✓')); }
+  else if (phase === 'result') { key = 'result'; view = () => msgView('시상 중입니다', ['앞 화면을 봐 주세요 🎉'], h('div', { class: 'big-check' }, '★')); }
+  else if ((phase === 'presenting' || phase === 'scoring') && p) {
+    if (pid === S.me.selfPresenterId) { key = `self|${pid}`; view = () => msgView('발표 중입니다', ['지금은 내 발표 차례예요.', h('br'), '본인 발표는 채점하지 않습니다.']); }
+    else if (p.scored === false) { key = `ex|${pid}`; view = () => msgView('발표 중입니다', [`${p.name} 님 발표`, h('br'), '이 발표는 채점하지 않습니다.']); }
+    else if (submittedSet().has(pid)) { key = `done|${pid}`; view = () => msgView('제출 완료', [`${p.name} 님 채점이 저장됐어요.`, h('br'), '다음 발표를 기다려 주세요.'], h('div', { class: 'big-check' }, '✓')); }
+    else { key = `score|${pid}|${phase}|${S.submitting}|${S.error}`; view = () => scoreView(pid, p, phase === 'scoring'); }
+  } else { key = 'wait'; view = () => msgView('다음 발표를 기다려 주세요', ['발표가 시작되면 채점표가 자동으로 열립니다.']); }
+  if (!force && key === S.viewKey) return; // 같은 화면이면 다시 그리지 않는다 (슬라이더·입력 보호)
+  S.viewKey = key;
+  const nodes = view();
+  if (S.me && key !== 'join') nodes.push(h('div', { style: { textAlign: 'center' } }, h('button', { class: 'linkbtn', onclick: () => { S.me = null; store.del(K.me()); render(true); } }, '이름 바꾸기')));
+  mount(root, h('div', { class: 'ph' }, nodes));
+  window.scrollTo(0, 0);
+}
+
+async function main() {
+  if (DEMO) document.body.append(h('div', { class: 'demo-badge' }, 'DEMO'));
+  render();
+  try { be = await init(); S.uid = await be.signIn(); }
+  catch (e) { return mount(root, h('div', { class: 'ph' }, msgView('접속할 수 없어요', ['와이파이를 끄고 데이터로 다시 열어 주세요.', h('br'), String(e?.code || e?.message || e)]))); }
+  S.me = store.get(K.me(), null);
+  if (!S.me) {   // 같은 기기에서 저장소가 지워졌을 때 서버의 내 정보로 복구
+    const r = await be.get(P(`raters/${S.uid}`)).catch(() => null);
+    if (r?.name) { S.me = r; store.set(K.me(), r); }
+  }
+  if (S.me) be.presence(P(`presence/${S.uid}`), { name: S.me.name, self: S.me.selfPresenterId || null });
+  onConnection(on => { S.online = on; document.querySelector('.ph-top .conn')?.classList.toggle('on', on); });
+  const fail = e => mount(root, h('div', { class: 'ph' }, msgView('아직 열리지 않았어요', ['진행자에게 알려 주세요.', h('br'), String(e?.code || e?.message || e)])));
+  be.watch(P('presenters'), v => { S.presenters = v || {}; render(); }, fail);
+  be.watch(P('session'), async v => {
+    S.session = v || {};
+    const pid = S.session.currentPresenterId;
+    // 다른 기기·탭에서 이미 냈는지 서버에서 확인
+    if (S.me && pid && !submittedSet().has(pid)) {
+      const mine = await be.get(P(`scores/${pid}/${S.uid}`)).catch(() => null);
+      if (mine) markSubmitted(pid);
+    }
+    S.error = null;
+    render();
+  }, fail);
+}
+main();
+document.title = `평가 · ${EVENT.title}`;

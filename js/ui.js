@@ -1,0 +1,33 @@
+// ui.js — 작은 DOM 도우미
+export function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'html') el.innerHTML = v;
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+
+/** AI▮▮▮ 로고타입 */
+export const aiMark = (text) => h('span', { class: 'ai-mark' },
+  h('span', { class: 'ai' }, 'AI', h('span', { class: 'bars' }, ...Array.from({ length: 7 }, () => h('i')))),
+  h('span', { class: 'txt' }, text));
+
+export const mount = (root, ...nodes) => { root.replaceChildren(...nodes.flat()); };
+
+export const store = {
+  get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 비공개 모드 */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* */ } }
+};
+
+export const laurel = (flip) => {
+  const s = `<svg class="laurel" viewBox="0 0 60 100" fill="none" stroke="#E3A94B" stroke-width="2.4"${flip ? ' style="transform:scaleX(-1)"' : ''}><path d="M48 96 C20 80 10 50 22 8"/><g fill="#E3A94B" stroke="none"><ellipse cx="14" cy="20" rx="3.2" ry="8" transform="rotate(-30 14 20)"/><ellipse cx="11" cy="36" rx="3.2" ry="8" transform="rotate(-50 11 36)"/><ellipse cx="11" cy="52" rx="3.2" ry="8" transform="rotate(-65 11 52)"/><ellipse cx="16" cy="68" rx="3.2" ry="8" transform="rotate(-80 16 68)"/><ellipse cx="27" cy="82" rx="3.2" ry="8" transform="rotate(-95 27 82)"/><ellipse cx="27" cy="22" rx="2.8" ry="7" transform="rotate(25 27 22)"/><ellipse cx="25" cy="40" rx="2.8" ry="7" transform="rotate(10 25 40)"/><ellipse cx="27" cy="57" rx="2.8" ry="7" transform="rotate(-5 27 57)"/><ellipse cx="34" cy="72" rx="2.8" ry="7" transform="rotate(-20 34 72)"/></g></svg>`;
+  const t = document.createElement('template'); t.innerHTML = s; return t.content.firstChild;
+};
