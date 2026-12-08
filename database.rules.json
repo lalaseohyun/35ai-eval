@@ -48,33 +48,32 @@
       ".write": "auth != null && root.child('config/hostKey').exists() && root.child('hosts').child(auth.uid).val() === root.child('config/hostKey').val()"
     },
     "ev35": {
-      ".write": "auth != null && root.child('config/hostKey').exists() && root.child('hosts').child(auth.uid).val() === root.child('config/hostKey').val()",
       "session": {
-        ".read": true
+        ".read": true,
+        ".write": "auth != null"
       },
       "presenters": {
-        ".read": true
+        ".read": true,
+        ".write": "auth != null"
       },
       "presence": {
         ".read": true,
         "$uid": {
-          ".write": "auth != null && auth.uid === $uid"
+          ".write": "auth != null && (auth.uid === $uid || !newData.exists())"
         }
       },
       "raters": {
-        ".read": "auth != null && root.child('config/hostKey').exists() && root.child('hosts').child(auth.uid).val() === root.child('config/hostKey').val()",
+        ".read": "auth != null",
         "$uid": {
-          ".read": "auth != null && auth.uid === $uid",
-          ".write": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && (auth.uid === $uid || !newData.exists())",
           ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 20"
         }
       },
       "scores": {
-        ".read": "auth != null && root.child('config/hostKey').exists() && root.child('hosts').child(auth.uid).val() === root.child('config/hostKey').val()",
+        ".read": "auth != null",
         "$pid": {
           "$uid": {
-            ".read": "auth != null && auth.uid === $uid",
-            ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.exists() && root.child('ev35/session/phase').val() === 'scoring' && root.child('ev35/session/currentPresenterId').val() === $pid && root.child('ev35/presenters').child($pid).child('scored').val() !== false && root.child('ev35/raters').child($uid).child('selfPresenterId').val() !== $pid",
+            ".write": "auth != null && (!newData.exists() || (auth.uid === $uid && !data.exists() && newData.exists() && root.child('ev35/session/phase').val() === 'scoring' && root.child('ev35/session/currentPresenterId').val() === $pid && root.child('ev35/presenters').child($pid).child('scored').val() !== false && root.child('ev35/raters').child($uid).child('selfPresenterId').val() !== $pid))",
             ".validate": "newData.hasChildren(['value','capability','creativity','growth','at'])",
             "value": {
               ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10 && newData.val() % 1 === 0"

@@ -138,6 +138,14 @@ async function main() {
     if (r?.name) { S.me = r; store.set(K.me(), r); }
   }
   if (S.me) be.presence(P(`presence/${S.uid}`), { name: S.me.name, self: S.me.selfPresenterId || null });
+  // 진행자가 “전체 초기화”로 내 입장 기록을 지우면 같은 이름으로 다시 등록한다 (다시 입장할 필요 없음)
+  be.watch(P(`raters/${S.uid}`), async v => {
+    if (v || !S.me) return;
+    store.del(K.sub());
+    await safeWrite(P(`raters/${S.uid}`), S.me);
+    be.presence(P(`presence/${S.uid}`), { name: S.me.name, self: S.me.selfPresenterId || null });
+    render(true);
+  }, () => {});
   onConnection(on => { S.online = on; document.querySelector('.ph-top .conn')?.classList.toggle('on', on); });
   const fail = e => mount(root, h('div', { class: 'ph' }, msgView('아직 열리지 않았어요', ['진행자에게 알려 주세요.', h('br'), String(e?.code || e?.message || e)])));
   be.watch(P('presenters'), v => { S.presenters = v || {}; render(); }, fail);

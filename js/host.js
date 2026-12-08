@@ -103,8 +103,15 @@ function downloadCSV() {
 async function resetAll() {
   const v = prompt('모든 점수·평가자·진행 상태를 지웁니다. 되돌릴 수 없습니다.\n계속하려면 “초기화”라고 입력하세요.');
   if (v !== '초기화') return;
-  const ok = await write('', { presenters: S.presenters || SEED_PRESENTERS, session: { phase: 'waiting' } }, 'set');
-  if (ok) { S.awards = null; S.overrides = {}; S.selected = null; toast('초기화했습니다. 교육생은 다시 입장해야 합니다.'); }
+  // 규칙상 점수·평가자는 하나씩 지우는 것만 허용되므로 경로별로 null을 보낸다 (명단은 그대로)
+  const patch = { session: { phase: 'waiting' } };
+  for (const [pid, m] of Object.entries(S.scores || {})) for (const uid of Object.keys(m || {})) patch[`scores/${pid}/${uid}`] = null;
+  for (const uid of Object.keys(S.raters || {})) patch[`raters/${uid}`] = null;
+  for (const uid of Object.keys(S.presence || {})) patch[`presence/${uid}`] = null;
+  const res = await safeWrite(P(''), patch, { mode: 'update', verify: false });
+  if (!res.ok) toast(`초기화 실패: ${res.error}`);
+  const ok = res.ok;
+  if (ok) { S.awards = null; S.overrides = {}; S.selected = null; toast('초기화했습니다. 접속 중인 휴대폰은 자동으로 다시 등록됩니다.'); }
 }
 
 // ── 화면 ──────────────────────────────────────────────────
@@ -249,18 +256,6 @@ function editDialog() {
       } }, '저장'))));
 }
 
-function loginView(err) {
-  const inp = h('input', { class: 'field', type: 'password', placeholder: '진행자 암호', autocomplete: 'current-password' });
-  const btn = h('button', { class: 'btn main', onclick: () => login(inp.value) }, '들어가기');
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
-  setTimeout(() => inp.focus(), 50);
-  return h('div', { class: 'overlay' }, h('div', { class: 'card dialog' },
-    aiMark('성과공유회 · 진행자'),
-    h('h2', {}, '진행자 암호'),
-    h('p', {}, '김제 퀴즈 진행자 암호(Firebase 콘솔의 config/hostKey)와 같습니다.'),
-    err && h('p', { style: { color: '#ffb0b0' } }, err), inp, btn));
-}
-
 function render() {
   if (!S.authed) return;
   const nodes = [header(), h('div', { class: 'host-grid' }, listCol(), midCol(), sideCol())];
@@ -270,7 +265,7 @@ function render() {
   mount(root, nodes);
 }
 
-// 결과 화면용 제출 진행률 — 점수는 진행자만 읽을 수 있으므로 숫자만 session에 올린다
+// 결과 화면용 제출 진행률 — 결과 화면은 점수를 읽지 않으므로 숫자만 session에 올린다
 let lastProg = '';
 function pushProgress() {
   const pid = cur(), p = pid && S.presenters[pid];
@@ -284,16 +279,6 @@ function pushProgress() {
 
 let raf = 0;
 const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { render(); pushProgress(); }); };
-
-async function canRead() { try { await be.get(P('scores')); return true; } catch { return false; } }
-async function login(key) {
-  key = (key || '').trim(); if (!key) return;
-  for (const v of [key, /^\d+$/.test(key) ? Number(key) : null].filter(x => x !== null)) {
-    await safeWrite(`hosts/${S.uid}`, v, { verify: false });
-    if (await canRead()) return start();
-  }
-  mount(root, loginView('암호가 맞지 않습니다.'));
-}
 
 async function start() {
   S.authed = true;
@@ -312,7 +297,6 @@ async function main() {
   mount(root, h('div', { class: 'overlay' }, h('div', { class: 'card dialog' }, h('p', {}, '연결 중…'))));
   try { be = await init(); S.uid = await be.signIn(); }
   catch (e) { return mount(root, h('div', { class: 'overlay' }, h('div', { class: 'card dialog' }, h('h2', {}, '연결 실패'), h('p', {}, String(e?.code || e?.message || e))))); }
-  if (DEMO || await canRead()) return start();
-  mount(root, loginView());
+  start();
 }
 main();
