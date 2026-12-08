@@ -4,6 +4,7 @@ export const EVENT = {
   title: '교육과정 성과공유회',
   subtitle: '2026 군-학 연계교육 후반기',
   place: '제35사단 AI 교육장',
+  when: '2026. 12. 9.(수) 14:00',
   // 대기 화면 QR과 짧은 주소가 가리킬 교육생 주소 (배포 주소)
   joinUrl: 'https://lalaseohyun.github.io/35ai-eval/',
   joinLabel: 'lalaseohyun.github.io/35ai-eval'

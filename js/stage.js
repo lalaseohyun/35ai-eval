@@ -6,6 +6,7 @@ import { EVENT, REVEAL_ORDER } from './config.js';
 import { h, mount, laurel, ball, xbMark, xbBand, projLine } from './ui.js';
 import { buildRoster, circles, drawState } from './roster.js';
 
+const img = (f, cls, alt) => h('img', { class: cls, src: new URL(`../assets/${f}`, import.meta.url).href, alt });
 const prize = p => h('div', { class: 'prize' }, p?.[0] && h('span', { class: 'star' }, '✳'), p?.[0] && h('span', { class: 'cl' }, p[0]), h('span', {}, p?.[1] || ''));
 const pop = el => { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); };
 
@@ -54,7 +55,6 @@ export function createStage(root, { onSlot = null } = {}) {
   function lobbyBody() {
     const count = h('div', { class: 'lb-count' }), grid = h('div', { class: 'cgrid' });
     B.lobby = { count, grid, map: new Map() };
-    const img = (f, cls, alt) => h('img', { class: cls, src: new URL(`../assets/${f}`, import.meta.url).href, alt });
     return h('div', { class: 'lobby2' }, qrBox(EVENT.joinUrl),
       h('div', { class: 'joinside' },
         h('div', { class: 'lb-title' },
@@ -147,6 +147,16 @@ export function createStage(root, { onSlot = null } = {}) {
     updateRail(S, st);
   }
 
+  // ── 입장 전 첫 화면: 타이틀만 ────────────────────────────
+  function buildTitle() {
+    mount(root, h('div', { class: 'screen xb ttl-sc' },
+      h('div', { class: 'ttl-main' },
+        img('xb-kicker-1line.png', 'kick', '2026 군-학 연계교육(후반기)'),
+        img('xb-title-1line.png', 'ttl', 'AI 교육과정 성과공유회'),
+        h('div', { class: 'ttl-when' }, `${EVENT.when} · ${EVENT.place}`)),
+      xbBand()));
+  }
+
   // ── 시상 슬라이드 ───────────────────────────────────────
   const awardDots = key => { const i = REVEAL_ORDER.indexOf(key); return h('div', { class: 'steps' }, REVEAL_ORDER.map((_, j) => h('i', { class: j <= i ? 'on' : '' }))); };
   function slideView(sl) {
@@ -198,9 +208,10 @@ export function createStage(root, { onSlot = null } = {}) {
 
   return {
     update(S) {
-      const want = S.session?.phase === 'result' && (S.session.reveal || []).length ? 'result' : 'board';
-      if (want !== mode) { mode = want; slideKey = ''; if (want === 'board') buildBoard(); }
-      if (mode === 'result') renderResult(S); else renderBoard(S);
+      const ph = S.session?.phase;
+      const want = ph === 'result' && (S.session.reveal || []).length ? 'result' : ph === 'title' ? 'title' : 'board';
+      if (want !== mode) { mode = want; slideKey = ''; if (want === 'board') buildBoard(); if (want === 'title') buildTitle(); }
+      if (mode === 'result') renderResult(S); else if (mode === 'board') renderBoard(S);
       ready = true;
     }
   };

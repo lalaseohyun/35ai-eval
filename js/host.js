@@ -64,7 +64,9 @@ async function endAll() {
   setSession({ phase: 'closed' });
 }
 const reopen = () => setSession({ phase: 'live' });
-const toWaiting = () => { if (confirm('입장 화면(QR)으로 돌릴까요?\n그동안은 휴대폰 채점이 닫힙니다. 점수는 그대로입니다.')) setSession({ phase: 'waiting', currentPresenterId: null }); };
+const toWaiting = () => { if (phaseOf() === 'title' || confirm('입장 화면(QR)으로 돌릴까요?\n그동안은 휴대폰 채점이 닫힙니다. 점수는 그대로입니다.')) setSession({ phase: 'waiting', currentPresenterId: null }); };
+// 입장 전 첫 화면: 타이틀만 (QR·입장자 없음). 휴대폰 입장은 이때도 된다.
+const toTitle = () => setSession({ phase: 'title', currentPresenterId: null });
 
 // ── 발표 순서 (입구 아이패드 /draw/ 에서 뽑는다. 여기서는 빠진 사람만 대신 처리) ──
 async function drawFor(pid, n = null) {
@@ -160,7 +162,7 @@ async function resetAll() {
   const v = prompt('모든 점수·평가자·발표 순서 추첨·진행 상태를 지웁니다. 되돌릴 수 없습니다.\n계속하려면 “초기화”라고 입력하세요.');
   if (v !== '초기화') return;
   // 규칙상 점수·평가자·추첨은 하나씩 지우는 것만 허용되므로 경로별로 null을 보낸다 (명단은 그대로)
-  const patch = { session: { phase: 'waiting' } };
+  const patch = { session: { phase: 'title' } };
   for (const [pid, m] of Object.entries(S.scores || {})) for (const uid of Object.keys(m || {})) patch[`scores/${pid}/${uid}`] = null;
   for (const uid of Object.keys(S.raters || {})) patch[`raters/${uid}`] = null;
   for (const uid of Object.keys(S.presence || {})) patch[`presence/${uid}`] = null;
@@ -172,14 +174,15 @@ async function resetAll() {
   toast('초기화했습니다. 접속 중인 휴대폰은 자동으로 다시 등록됩니다.');
 }
 
-// ── 조작 막대 (마우스를 움직이면 나온다) ─────────────────────
+// ── 조작 막대 (늘 보인다) ─────────────────────────────────
 const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 const togglePanel = () => { S.panel = !S.panel; S.picker = null; render(); };
 
 function dock() {
   const ph = phaseOf(), pid = cur(), p = pid && S.presenters[pid], st = DS();
   const items = [];
-  if (ph === 'waiting') items.push(h('span', { class: 'dk-info' }, `추첨 ${st.N - st.free.length}/${st.N}`), h('span', { class: 'dk-hint' }, '순서판 이름을 누르면 발표 시작'));
+  if (ph === 'title') items.push(h('span', { class: 'dk-info' }, '타이틀 화면'), h('button', { class: 'dk wide', title: '입장 화면 (→)', onclick: toWaiting }, 'QR 입장 화면 ▶'));
+  if (ph === 'waiting') items.push(h('button', { class: 'dk wide', title: '타이틀 화면 (←)', onclick: toTitle }, '◀ 타이틀'), h('span', { class: 'dk-info' }, `추첨 ${st.N - st.free.length}/${st.N}`), h('span', { class: 'dk-hint' }, '순서판 이름을 누르면 발표 시작'));
   if (ph === 'live' && p) {
     items.push(h('button', { class: 'dk', title: '이전 발표 (←)', onclick: () => stepPresenter(-1) }, '◀'));
     items.push(h('span', { class: 'dk-info' }, p.scored === false ? `${p.name} · 평가 제외` : `${p.name} · 제출 ${subCount(pid)}/${expectedFor(pid)}`));
@@ -210,7 +213,7 @@ function pickerView() {
 }
 
 // ── 운영 패널 ─────────────────────────────────────────────
-const PH = { waiting: '입장·추첨', live: '발표 중', closed: '발표 종료', result: '시상' };
+const PH = { title: '타이틀', waiting: '입장·추첨', live: '발표 중', closed: '발표 종료', result: '시상' };
 
 function panelView() {
   const ph = phaseOf();
@@ -218,7 +221,6 @@ function panelView() {
     h('div', { class: 'pn-head' }, h('b', {}, '운영'), h('span', { class: 'pn-ph' }, PH[ph] || ph),
       h('span', { class: `conn${S.online ? ' on' : ''}` }, S.online ? '연결됨' : '연결 끊김'),
       h('button', { class: 'pn-x', onclick: togglePanel }, '닫기 ✕')),
-    h('div', { class: 'note warn' }, '빔에 그대로 보입니다. 제출 현황·점수를 가리고 싶으면 잠깐 열었다 닫으세요.'),
     ph === 'result' ? resultSection() : progressSection(),
     orderSection(),
     awardSection(),
@@ -229,7 +231,7 @@ function panelView() {
         h('a', { class: 'btn ghost', href: withDemo('../draw/'), target: '_blank' }, '추첨 화면 ↗'),
         h('a', { class: 'btn ghost', href: withDemo('./?view'), target: '_blank' }, '보기 전용 창 ↗'),
         h('button', { class: 'btn danger', onclick: resetAll }, '전체 초기화'))),
-    h('div', { class: 'note', style: { marginTop: '8px' } }, '키: ← → 발표 이동 · O 패널 · Q 입장 QR · F 전체화면'));
+    h('div', { class: 'note', style: { marginTop: '8px' } }, '키: → 다음 (타이틀 → QR 입장 → 1번 발표 → …) · ← 이전 · O 패널 · Q 입장 QR · F 전체화면'));
 }
 
 function progressSection() {
@@ -242,13 +244,16 @@ function progressSection() {
       h('div', {}, h('span', { class: 'k' }, `${p.name} 제출`), h('b', {}, String(n)), h('small', {}, ` / ${exp}명`)),
       h('div', { class: 'prog' }, h('i', { style: { width: `${exp ? Math.min(100, n / exp * 100) : 0}%` } }))));
   } else if (ph === 'live' && p) nodes.push(h('div', { class: 'note' }, `${p.name} 님 — 평가 제외 발표 (휴대폰에는 “채점하지 않습니다”)`));
-  else if (ph === 'waiting') nodes.push(h('div', { class: 'note' }, '아래 발표 순서판(무대)에서 첫 발표자 이름을 누르면 시작합니다. 채점 열기·마감 버튼은 없습니다.'));
+  else if (ph === 'title') nodes.push(h('div', { class: 'note' }, '지금 빔에는 타이틀만 보입니다. 휴대폰 입장은 지금도 됩니다. 입장을 받을 때 “QR 입장 화면”을 누르세요 (→ 키).'));
+  else if (ph === 'waiting') nodes.push(h('div', { class: 'note' }, '아래 발표 순서판(무대)에서 첫 발표자 이름을 누르면 시작합니다 (→ 키는 1번부터). 채점 열기·마감 버튼은 없습니다.'));
   else if (ph === 'closed') nodes.push(h('div', { class: 'note' }, '모든 채점이 닫혔습니다. 아래 “수상자 산출” → 동점 정리 → “응원·피드백 고르기” → “시상 시작”.'));
   nodes.push(board(scoring));
   nodes.push(h('div', { class: 'row-btns' },
     ph === 'live' && h('button', { class: 'btn main', onclick: endAll }, '전체 발표 종료'),
     ph === 'closed' && h('button', { class: 'btn sub', onclick: reopen }, '발표 다시 열기'),
-    ph !== 'waiting' && h('button', { class: 'btn ghost', onclick: toWaiting }, '입장 화면으로')));
+    ph === 'title' && h('button', { class: 'btn main', onclick: toWaiting }, 'QR 입장 화면 열기'),
+    ph === 'waiting' && h('button', { class: 'btn ghost', onclick: toTitle }, '타이틀 화면으로'),
+    !['title', 'waiting'].includes(ph) && h('button', { class: 'btn ghost', onclick: toWaiting }, '입장 화면으로')));
   return h('div', { class: 'pn-sec' }, nodes);
 }
 
@@ -418,6 +423,7 @@ function render() {
   if (VIEW) return;
   const pn = uiRoot.querySelector('.panel')?.scrollTop, cy = uiRoot.querySelector('.cmtdlg')?.scrollTop;
   const nodes = [dock()];
+  document.body.classList.toggle('pn-open', !!S.panel);
   if (S.qr && phaseOf() !== 'waiting') nodes.push(h('div', { class: 'qr-over', onclick: () => { S.qr = false; render(); } }, qrBox(EVENT.joinUrl), h('div', { class: 'qr-url' }, EVENT.joinLabel)));
   if (S.panel) nodes.push(panelView());
   if (S.picker) nodes.push(pickerView());
@@ -434,13 +440,6 @@ let raf = 0;
 // rAF는 창이 최소화·가려지면 멈추므로 setTimeout으로 묶는다
 const schedule = () => { clearTimeout(raf); raf = setTimeout(render); };
 
-// 마우스가 멈추면 조작 막대·커서를 숨긴다 (빔에는 무대만)
-let idleT = 0;
-function wake() {
-  document.body.classList.remove('idle');
-  clearTimeout(idleT);
-  idleT = setTimeout(() => { if (!S.panel && !S.picker && !S.editing && !S.cmtOpen && !document.querySelector('.dock:hover')) document.body.classList.add('idle'); }, 2500);
-}
 
 function onKey(e) {
   if (S.editing || S.cmtOpen || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
@@ -452,6 +451,11 @@ function onKey(e) {
   if (ph === 'result') {
     if (['ArrowRight', 'PageDown', ' '].includes(k)) { e.preventDefault(); stepResult(1); }
     if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); stepResult(-1); }
+  } else if (ph === 'title') {
+    if (['ArrowRight', 'PageDown', ' '].includes(k)) { e.preventDefault(); toWaiting(); }
+  } else if (ph === 'waiting') {
+    if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); toTitle(); }
+    if (['ArrowRight', 'PageDown'].includes(k)) { e.preventDefault(); stepPresenter(1); }
   } else if (ph === 'live') {
     // 발표 넘기기는 실수 방지로 Space 제외 (무선 포인터는 PageDown/PageUp)
     if (['ArrowRight', 'PageDown'].includes(k)) { e.preventDefault(); stepPresenter(1); }
@@ -473,7 +477,7 @@ async function main() {
   catch (e) { return mount(uiRoot, h('div', { class: 'overlay' }, h('div', { class: 'card dialog' }, h('h2', {}, '연결 실패'), h('p', {}, String(e?.code || e?.message || e))))); }
   if (!VIEW) {
     if (!(await be.get(P('presenters')))) await write('presenters', SEED_PRESENTERS);
-    if (!(await be.get(P('session')))) await write('session', { phase: 'waiting' });
+    if (!(await be.get(P('session')))) await write('session', { phase: 'title' });
   }
   onConnection(on => { S.online = on; schedule(); });
   be.watch(P('session'), v => { S.session = v || {}; schedule(); });
@@ -484,8 +488,6 @@ async function main() {
     be.watch(P('scores'), v => { S.scores = v || {}; if (S.awards) computeAwards(); schedule(); });
     be.watch(P('presence'), v => { S.presence = v || {}; schedule(); });
     addEventListener('keydown', onKey);
-    ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, wake, { passive: true }));
-    wake();
     addEventListener('beforeunload', e => { if (phaseOf() === 'live') { e.preventDefault(); e.returnValue = ''; } });
   } else {
     addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') fullscreen(); });

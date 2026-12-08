@@ -118,11 +118,14 @@ input[type=range]:disabled{opacity:.5}
 
 /* ===== ② 진행자 + 빔 한 화면 ===== */
 body.host{background:#05061a;overflow:hidden}
-body.host.idle,body.host.view{cursor:none}
+body.host.view{cursor:none}
 body.host .demo-badge{right:auto;left:8px}
-.stage-root{position:fixed;inset:0}
+/* 운영 패널을 열면 무대는 왼쪽에 줄어들어 그대로 보인다 (가리지 않음) */
+.stage-root{position:fixed;inset:0;container-type:size;transition:right .25s}
+body.pn-open .stage-root{right:min(470px,100vw)}
+body.pn-open .dock{right:calc(min(470px,100vw) + 14px)}
+.stage-root .screen{position:absolute;width:min(100cqw,177.78cqh);height:min(56.25cqw,100cqh)}
 .dock{position:fixed;right:14px;bottom:14px;z-index:40;display:flex;align-items:center;gap:6px;padding:6px;border-radius:14px;background:rgba(14,8,34,.85);border:1px solid rgba(170,140,255,.3);backdrop-filter:blur(8px);transition:opacity .4s}
-body.idle .dock{opacity:0;pointer-events:none}
 .dk{min-width:40px;height:38px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font-weight:700;font-size:14px}
 .dk:hover{border-color:var(--hl)}
 .dk.main{background:var(--neon);color:#fff;border:0}
@@ -309,6 +312,14 @@ table.agg td b{font-size:13.5px}
 .fg{display:flex;gap:1.8cqw;align-items:baseline;justify-content:center;font-size:2.4cqw}
 .fg b{color:var(--hl);font-size:1.9cqw;min-width:12cqw;text-align:right}
 .fg span{font-weight:800;text-align:left;min-width:48cqw}
+
+/* ③ 입장 전 첫 화면 — 타이틀만 */
+.ttl-main{position:absolute;left:0;right:0;top:0;bottom:4.6cqw;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.4cqw;padding:0 6cqw}
+.ttl-main img{display:block}
+.ttl-main .kick{height:3.8cqw;width:auto}
+.ttl-main .ttl{width:82cqw;height:auto}
+.ttl-when{display:flex;align-items:center;gap:1.4cqw;margin-top:1.2cqw;font-size:2.1cqw;font-weight:700;color:#fff;text-shadow:0 .2cqw 1.2cqw rgba(10,8,40,.6)}
+.ttl-when::before,.ttl-when::after{content:"";width:2.8cqw;height:.3cqw;background:var(--neon-pink)}
 
 /* ③ 시상 슬라이드 — X배너 톤 */
 .screen.aw .stage{padding:8.5cqw 6cqw 7cqw}
