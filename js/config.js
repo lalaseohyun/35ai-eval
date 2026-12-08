@@ -47,6 +47,13 @@ export const SEED_PRESENTERS = {
   p14: { order: 14, name: '김재성', title: '나만의 주식투자 분석팁', track: '범용' }
 };
 
+// 참관 평가자 — 발표자와 함께 빔 입장 현황 동그라미로 미리 깔린다
+export const OBSERVERS = {
+  o1: { order: 101, name: '정찬우', role: '참모' },
+  o2: { order: 102, name: '박장서', role: '준위' },
+  o3: { order: 103, name: '남상민', role: '주무관' }
+};
+
 // 시상 — 산출 우선순위 순서(상위 상 먼저). 공개는 REVEAL_ORDER 순서.
 export const AWARDS = [
   { key: 'innovation', label: 'AI혁신상',   count: 1, prize: ['Claude', '1년 이용권'],  meaning: '가장 높은 종합 평가를 받은 프로젝트' },

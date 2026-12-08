@@ -2,9 +2,10 @@
 import { init, safeWrite, onConnection, P, DEMO } from './db.js';
 import { ITEMS, DEFAULT_SCORE, EVENT } from './config.js';
 import { h, aiMark, mount, store } from './ui.js';
+import { buildRoster, matchRoster } from './roster.js';
 
 const root = document.getElementById('app');
-const S = { uid: null, me: null, session: null, presenters: null, online: false, submitting: false, error: null, viewKey: '' };
+const S = { join: null, uid: null, me: null, session: null, presenters: null, online: false, submitting: false, error: null, viewKey: '' };
 const K = { me: () => `ev35:me:${S.uid}`, sub: () => `ev35:sub:${S.uid}`, draft: pid => `ev35:draft:${S.uid}:${pid}` };
 let be;
 
@@ -18,32 +19,65 @@ function top() {
 }
 
 // ── 입장 ──────────────────────────────────────────────────
+// 이름 입력 → 명단과 같으면 "○○ 님 맞으세요?" → 발표자면 본인 발표를 자동으로 연결
+const roster = () => buildRoster(S.presenters);
+const presenceOf = me => ({ name: me.name, self: me.selfPresenterId || null, rosterId: me.rosterId || null });
+
+async function enter(entry, typed) {
+  const me = entry
+    ? { name: entry.name, rosterId: entry.id, selfPresenterId: entry.presenterId || null, joinedAt: Date.now() }
+    : { name: typed, rosterId: null, selfPresenterId: null, joinedAt: Date.now() };
+  S.join = { ...S.join, busy: true }; render(true);
+  const res = await safeWrite(P(`raters/${S.uid}`), me);
+  if (!res.ok) { S.join = { ...S.join, busy: false }; render(true); return toast(netMsg(res.error)); }
+  S.me = me; S.join = { step: 'name' }; store.set(K.me(), me);
+  be.presence(P(`presence/${S.uid}`), presenceOf(me));
+  render(true);
+}
+
 function joinView() {
-  const list = Object.entries(S.presenters || {}).sort((a, b) => (a[1].order ?? 99) - (b[1].order ?? 99));
-  const name = h('input', { class: 'field', placeholder: '이름', maxLength: 20, autocomplete: 'name', value: S.me?.name || '' });
-  const sel = h('select', { class: 'field', style: { display: S.me?.selfPresenterId ? '' : 'none' } },
-    h('option', { value: '' }, '내 발표를 고르세요'),
-    list.map(([pid, p]) => h('option', { value: pid, selected: S.me?.selfPresenterId === pid }, `${p.name} · ${p.title}`)));
-  const chk = h('input', { type: 'checkbox', checked: !!S.me?.selfPresenterId, onchange: () => { sel.style.display = chk.checked ? '' : 'none'; } });
-  const btn = h('button', { class: 'btn main', onclick: async () => {
+  const J = S.join || (S.join = { step: 'name' });
+  const busyBtn = (label, cls, fn) => h('button', { class: `btn ${cls}`, disabled: J.busy, onclick: fn }, J.busy ? '입장 중…' : label);
+  const sub = r => (r.presenterId ? (S.presenters?.[r.presenterId]?.title || '발표자') : (r.role || '참관'));
+
+  if (J.step === 'confirm') {
+    const r = J.cand;
+    return [top(), h('div', { class: 'join' },
+      h('h1', {}, h('span', { class: 'chrome' }, r.name), ' 님 맞으세요?'),
+      h('p', {}, r.presenterId ? ['오늘 ', h('b', {}, `「${sub(r)}」`), ' 발표자시군요.', h('br'), '본인 발표 차례에는 채점표가 열리지 않아요.'] : `${sub(r)} · 참관 평가자`)),
+      busyBtn('네, 입장할게요', 'main', () => enter(r)),
+      h('button', { class: 'btn ghost', disabled: J.busy, onclick: () => { S.join = { step: 'unknown', typed: J.typed }; render(true); } }, '아니에요')];
+  }
+  if (J.step === 'pick') {
+    return [top(), h('div', { class: 'join' },
+      h('h1', {}, '어느 분이세요?'),
+      ...J.cands.map(r => h('button', { class: 'btn sub', disabled: J.busy, onclick: () => enter(r) }, `${r.name} · ${sub(r)}`)),
+      h('button', { class: 'btn ghost', onclick: () => { S.join = { step: 'unknown', typed: J.typed }; render(true); } }, '여기에 없어요'))];
+  }
+  if (J.step === 'unknown') {
+    const sel = h('select', { class: 'field' }, h('option', { value: '' }, '명단에서 고르기'),
+      roster().map(r => h('option', { value: r.id }, `${r.name} · ${sub(r)}`)));
+    return [top(), h('div', { class: 'join' },
+      h('h1', {}, '명단에 없는 이름이에요'),
+      h('p', {}, '오늘 발표자나 참관 평가자라면 명단에서 골라 주세요.', h('br'), '아니면 입력한 이름 그대로 들어가도 됩니다.'),
+      sel,
+      busyBtn('고른 이름으로 입장', 'sub', () => { const r = roster().find(x => x.id === sel.value); if (!r) return toast('명단에서 골라 주세요'); enter(r); })),
+      busyBtn(`“${J.typed}” 그대로 입장`, 'main', () => enter(null, J.typed)),
+      h('button', { class: 'btn ghost', onclick: () => { S.join = { step: 'name', typed: J.typed }; render(true); } }, '이름 다시 쓰기')];
+  }
+  const name = h('input', { class: 'field', placeholder: '이름', maxLength: 20, autocomplete: 'name', value: J.typed || S.me?.name || '' });
+  const btn = h('button', { class: 'btn main', onclick: () => {
     const n = name.value.trim();
     if (!n) { name.focus(); return toast('이름을 적어 주세요'); }
-    if (chk.checked && !sel.value) return toast('내 발표를 골라 주세요');
-    btn.disabled = true; btn.textContent = '입장 중…';
-    const me = { name: n, selfPresenterId: chk.checked ? sel.value : null, joinedAt: Date.now() };
-    const res = await safeWrite(P(`raters/${S.uid}`), me);
-    if (!res.ok) { btn.disabled = false; btn.textContent = '입장하기'; return toast(netMsg(res.error)); }
-    S.me = me; store.set(K.me(), me);
-    be.presence(P(`presence/${S.uid}`), { name: n, self: me.selfPresenterId || null });
+    const m = matchRoster(roster(), n);
+    S.join = m.length === 1 ? { step: 'confirm', typed: n, cand: m[0] } : m.length > 1 ? { step: 'pick', typed: n, cands: m } : { step: 'unknown', typed: n };
     render(true);
   } }, '입장하기');
   name.addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
   return [top(), h('div', { class: 'join' },
     h('h1', {}, '평가에 참여해 주세요'),
     h('p', {}, '이름만 적으면 됩니다.', h('br'), '발표가 바뀌면 화면이 알아서 넘어가요.'),
-    name,
-    h('label', { class: 'chk' }, chk, '저는 오늘 발표합니다'),
-    sel),
+    name),
     h('div', { class: 'hint' }, '와이파이를 끄고 데이터로 접속해 주세요'),
     btn];
 }
@@ -67,14 +101,14 @@ function scoreView(pid, p, open) {
     return h('div', { class: 'card it' }, h('div', { class: 'h' }, h('b', {}, it.label), em), h('p', {}, it.desc), r,
       h('div', { class: 'ticks' }, ...Array.from({ length: 10 }, (_, i) => h('span', {}, String(i + 1)))));
   });
-  const cmt = h('textarea', { class: 'field', rows: 1, maxLength: 100, placeholder: '한 줄 응원 (선택)', value: draft.comment || '' });
+  const cmt = h('textarea', { class: 'field', rows: 1, maxLength: 100, placeholder: '응원 한 줄 · 짧은 피드백 (선택)', value: draft.comment || '' });
   cmt.addEventListener('input', () => { draft.comment = cmt.value; save(); });
   const btn = h('button', { class: 'btn main', disabled: !open || S.submitting, onclick: () => submit(pid, draft) },
     S.submitting ? '보내는 중…' : open ? '제출하기' : '발표가 끝나면 제출할 수 있어요');
   return [top(),
     h('div', { class: 'who' }, h('div', { class: 'lab' }, open ? '채점 마무리' : '지금 발표'), h('div', { class: 'name chrome' }, p.name), h('div', { class: 'title' }, p.title)),
     h('div', { class: 'card total' }, h('span', { style: { color: 'var(--text-dim)', fontSize: '14px' } }, '합계'), totalEl),
-    h('div', { class: 'items' }, items, cmt),
+    h('div', { class: 'items' }, items, cmt, h('div', { class: 'hint', style: { margin: '0 4px', textAlign: 'left' } }, '결과발표 때 쓴 사람 이름 없이 화면에 소개될 수 있어요')),
     h('div', { class: 'submitbar' },
       S.error ? h('div', { class: 'hint', style: { color: '#ffb0b0' } }, S.error) : h('div', { class: 'hint' }, open ? '시간 제한 없음 · 제출 후에는 고칠 수 없어요' : '점수는 미리 매겨 두어도 됩니다'),
       btn)];
@@ -110,7 +144,7 @@ function render(force = false) {
   if (!S.presenters && !S.session) return mount(root, h('div', { class: 'ph' }, msgView('불러오는 중…', [''])));
   let key, view;
   const s = S.session || {}, phase = s.phase || 'waiting', pid = s.currentPresenterId, p = pid && S.presenters?.[pid];
-  if (!S.me) { key = 'join'; view = joinView; }
+  if (!S.me) { key = `join|${S.join?.step || 'name'}`; view = joinView; }
   else if (phase === 'closed') { key = 'closed'; view = () => msgView('수고하셨습니다', ['모든 발표가 끝났어요.', h('br'), '잠시 후 시상이 있습니다.'], h('div', { class: 'big-check' }, '✓')); }
   else if (phase === 'result') { key = 'result'; view = () => msgView('시상 중입니다', ['앞 화면을 봐 주세요 🎉'], h('div', { class: 'big-check' }, '★')); }
   else if ((phase === 'presenting' || phase === 'scoring') && p) {
@@ -122,7 +156,7 @@ function render(force = false) {
   if (!force && key === S.viewKey) return; // 같은 화면이면 다시 그리지 않는다 (슬라이더·입력 보호)
   S.viewKey = key;
   const nodes = view();
-  if (S.me && key !== 'join') nodes.push(h('div', { style: { textAlign: 'center' } }, h('button', { class: 'linkbtn', onclick: () => { S.me = null; store.del(K.me()); render(true); } }, '이름 바꾸기')));
+  if (S.me && !key.startsWith('join')) nodes.push(h('div', { style: { textAlign: 'center' } }, h('button', { class: 'linkbtn', onclick: () => { S.me = null; S.join = { step: 'name' }; store.del(K.me()); render(true); } }, '이름 바꾸기')));
   mount(root, h('div', { class: 'ph' }, nodes));
   window.scrollTo(0, 0);
 }
@@ -137,13 +171,13 @@ async function main() {
     const r = await be.get(P(`raters/${S.uid}`)).catch(() => null);
     if (r?.name) { S.me = r; store.set(K.me(), r); }
   }
-  if (S.me) be.presence(P(`presence/${S.uid}`), { name: S.me.name, self: S.me.selfPresenterId || null });
+  if (S.me) be.presence(P(`presence/${S.uid}`), presenceOf(S.me));
   // 진행자가 “전체 초기화”로 내 입장 기록을 지우면 같은 이름으로 다시 등록한다 (다시 입장할 필요 없음)
   be.watch(P(`raters/${S.uid}`), async v => {
     if (v || !S.me) return;
     store.del(K.sub());
     await safeWrite(P(`raters/${S.uid}`), S.me);
-    be.presence(P(`presence/${S.uid}`), { name: S.me.name, self: S.me.selfPresenterId || null });
+    be.presence(P(`presence/${S.uid}`), presenceOf(S.me));
     render(true);
   }, () => {});
   onConnection(on => { S.online = on; document.querySelector('.ph-top .conn')?.classList.toggle('on', on); });

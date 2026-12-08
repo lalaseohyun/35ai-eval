@@ -183,8 +183,6 @@ body.result{background:#05061a;overflow:hidden;cursor:none}
 .multi .w .nm{font-size:5.4cqw;font-weight:900;line-height:1.1}
 .multi.n4 .w .nm{font-size:4.6cqw}.multi.n5 .w .nm{font-size:4.4cqw}
 .multi .w .tt{font-size:1.7cqw;color:var(--text-dim);margin-top:.3cqw;max-width:30cqw}
-.cmts{margin-top:1.6cqw;display:flex;flex-direction:column;gap:.4cqw;font-size:1.7cqw;color:var(--text-dim)}
-.cmts span::before{content:"“"}.cmts span::after{content:"”"}
 .logos{position:absolute;left:50%;bottom:4.6cqw;transform:translateX(-50%);width:62cqw;opacity:.95}
 .steps{position:absolute;right:4.6cqw;top:4.4cqw;display:flex;gap:.5cqw}
 .steps i{width:.8cqw;height:.8cqw;border-radius:50%;background:rgba(255,255,255,.25)}
@@ -207,3 +205,81 @@ body.result{background:#05061a;overflow:hidden;cursor:none}
 .now-prog .t{font-size:1.6cqw;color:var(--text-dim);margin-top:.8cqw}
 .reveal{opacity:0;transform:translateY(1.2cqw) scale(.98);transition:opacity .9s ease,transform .9s ease}
 .reveal.in{opacity:1;transform:none}
+
+/* ③ 빔 — 입장 현황 동그라미 (김제 퀴즈 존 동그라미를 사람 이름으로) */
+.stage.lobby>.ai-mark{font-size:3.4cqw}
+.lb-count{margin-top:1.6cqw;font-size:2.2cqw;color:var(--text-dim);font-weight:700}
+.lb-count b{font-size:4.4cqw;color:#fff;font-weight:900;font-variant-numeric:tabular-nums;margin-right:.3cqw}
+.lb-count span{color:var(--gold-hi)}
+.cgrid{display:flex;flex-wrap:wrap;justify-content:center;gap:1.4cqw 1.6cqw;max-width:60cqw;margin-top:2cqw}
+.cc{width:8cqw;aspect-ratio:1;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.1cqw;
+  background:rgba(255,255,255,.05);border:.14cqw solid rgba(255,255,255,.12);color:rgba(255,255,255,.32);transition:background .5s,color .5s,box-shadow .5s,border-color .5s}
+.cc .nm{font-size:2.2cqw;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.cc.long .nm{font-size:1.6cqw}
+.cc .rl{font-size:1cqw;font-weight:600;opacity:.8}.cc .rl:empty{display:none}
+.cc.on{background:linear-gradient(135deg,#E4007F,#5F3490 60%,#D67254);color:#fff;border-color:transparent;box-shadow:0 0 2.2cqw rgba(228,0,127,.45)}
+.cc.extra.on{box-shadow:0 0 0 .25cqw var(--gold),0 0 2.2cqw rgba(228,0,127,.4)}
+.cc.pop{animation:pop .75s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop{0%{transform:scale(.55)}60%{transform:scale(1.14)}100%{transform:scale(1)}}
+.cgrid.many{max-width:66cqw;gap:1.1cqw 1.3cqw}.cgrid.many .cc{width:6.8cqw}.cgrid.many .cc .nm{font-size:1.9cqw}
+.cgrid.lots .cc{width:5.6cqw}.cgrid.lots .cc .nm{font-size:1.5cqw}
+
+/* ③ 빔 — 시상 슬라이드 */
+.cover-title{font-size:11cqw;font-weight:900;margin-top:2cqw;line-height:1.1}
+.award-big{font-size:8.4cqw;font-weight:900;margin-top:2cqw;line-height:1.1}
+.award-meta{display:flex;align-items:center;justify-content:center;gap:2cqw;margin-top:2.4cqw}
+.award-meta .prize{margin-top:0}
+.award-meta .cnt{font-size:2.4cqw;font-weight:800;padding:.3cqw 1.6cqw;border:.15cqw solid var(--gold);border-radius:99px;color:var(--gold-hi)}
+.award-pill{font-size:2cqw;font-weight:800;color:var(--gold-hi);border:.15cqw solid rgba(243,208,138,.6);border-radius:99px;padding:.4cqw 1.8cqw}
+.award-pill span{color:var(--text-dim);font-weight:600}
+.stage.win .winner-row{margin-top:1.2cqw}
+.winner.with-cmt{font-size:8cqw}
+.cmts{margin-top:2cqw;display:flex;flex-direction:column;align-items:center;gap:.8cqw}
+.cmt{font-size:1.9cqw;line-height:1.4;color:#fff;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-left:.3cqw solid var(--gold);border-radius:.8cqw;padding:.7cqw 1.8cqw;max-width:66cqw;text-align:left}
+.cmt::before{content:"“"}.cmt::after{content:"”"}
+.cmts.dense{gap:.55cqw;margin-top:1.4cqw}.cmts.dense .cmt{font-size:1.45cqw;padding:.45cqw 1.3cqw;max-width:76cqw}
+.stage.win.dense .winner{font-size:6.6cqw}.stage.win.dense .laurel{height:8cqw;width:5cqw}.stage.win.dense .ptitle{margin-top:.3cqw}
+.finale-title{font-size:7cqw;font-weight:900;margin-top:1.5cqw;line-height:1.1}
+.finale{margin-top:2.4cqw;display:flex;flex-direction:column;gap:1.1cqw}
+.fg{display:flex;gap:1.8cqw;align-items:baseline;justify-content:center;font-size:2.4cqw}
+.fg b{color:var(--gold-hi);font-size:1.9cqw;min-width:12cqw;text-align:right}
+.fg span{font-weight:800;text-align:left;min-width:48cqw}
+
+/* ② 진행자 — 동그라미 판 (운영자만) */
+.sumline{padding:14px 20px;display:flex;flex-direction:column;gap:8px}
+.sumline .k{font-size:13px;color:var(--text-faint);margin-right:10px}
+.sumline b{font-size:44px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1}
+.sumline small{font-size:20px;color:var(--text-faint);font-weight:700}
+.sumline .prog{margin-top:0}
+.board{padding:14px 16px}
+.board-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:12px;font-size:14px}
+.board-h span{font-size:12.5px;color:var(--text-faint)}
+.hgrid{display:flex;flex-wrap:wrap;gap:10px}
+.hc{position:relative;width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:800;letter-spacing:-.03em;
+  background:rgba(255,255,255,.04);border:2px solid rgba(255,255,255,.08);color:rgba(255,255,255,.3);transition:.25s}
+.hc span{max-width:56px;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:center}
+.hc.in{border-color:rgba(255,255,255,.75);color:#fff;background:rgba(255,255,255,.06)}
+.hc.done{background:linear-gradient(135deg,#E4007F,#5F3490 60%,#D67254);border-color:transparent;color:#fff;box-shadow:0 0 14px rgba(228,0,127,.35)}
+.hc.self{background:repeating-linear-gradient(135deg,rgba(255,255,255,.1) 0 6px,rgba(255,255,255,.02) 6px 12px);border-color:rgba(255,255,255,.2);color:var(--text-dim)}
+.hc.away{opacity:.45;border-style:dashed}
+.hc.extra{box-shadow:0 0 0 2px var(--gold)}
+.hc i{position:absolute;top:-4px;right:-4px;width:22px;height:22px;border-radius:50%;background:#fff;color:#5F3490;font-style:normal;font-size:13px;display:grid;place-items:center;border:2px solid #10152C}
+.hc em{position:absolute;bottom:-6px;font-style:normal;font-size:10px;background:var(--warn);color:#000;border-radius:6px;padding:0 4px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:12px;color:var(--text-faint)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend .hc{width:14px;height:14px;border-width:1.5px;display:inline-block}
+/* ② 진행자 — 시상 진행 */
+.slidelist{padding:6px;display:flex;flex-direction:column;gap:2px;max-height:46vh;overflow:auto}
+.sli{display:flex;align-items:center;gap:10px;text-align:left;background:none;border:0;color:var(--text-dim);font-size:14px;padding:7px 10px;border-radius:8px}
+.sli span{width:24px;color:var(--text-faint);font-variant-numeric:tabular-nums;font-size:12px}
+.sli small{margin-left:auto;color:var(--text-faint);font-size:11.5px}
+.sli.award{color:var(--gold-hi);font-weight:700}
+.sli:hover{background:var(--surface)}
+.sli.on{background:var(--neon);color:#fff;font-weight:800}.sli.on span,.sli.on small{color:#fff}
+.cmtdlg{width:min(860px,100%);max-height:90vh;overflow:auto}
+.cg h4{font-size:16px;color:var(--gold-hi);margin:10px 0 6px}
+.cw{padding:10px 12px;border:1px solid var(--stroke);border-radius:12px;margin-bottom:8px}
+.cw-h{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+.cw-h small{color:var(--text-faint)}.cw-h span{margin-left:auto;font-size:12px;color:var(--text-faint)}
+.cl{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.45;padding:5px 2px;cursor:pointer}
+.cl input{margin-top:3px;width:17px;height:17px;accent-color:#E4007F;flex:none}

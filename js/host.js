@@ -3,12 +3,13 @@ import { init, safeWrite, onConnection, P, DEMO, withDemo } from './db.js';
 import { SEED_PRESENTERS, AWARDS, REVEAL_ORDER, ITEMS } from './config.js';
 import { aggregate, pickWinners, fmt } from './score.js';
 import { h, aiMark, mount } from './ui.js';
+import { buildRoster, circles } from './roster.js';
 
 const root = document.getElementById('app');
 const S = {
   uid: null, authed: false, online: false,
   session: {}, presenters: {}, raters: {}, scores: {}, presence: {},
-  selected: null, showAgg: false, awards: null, overrides: {}, editing: false
+  selected: null, showAgg: false, awards: null, overrides: {}, editing: false, cmtSel: {}, cmtOpen: false
 };
 let be;
 
@@ -17,8 +18,8 @@ const cur = () => S.session?.currentPresenterId || null;
 const locked = pid => !!S.session?.locked?.[pid];
 const sortedPresenters = () => Object.entries(S.presenters || {}).sort((a, b) => (a[1].order ?? 99) - (b[1].order ?? 99));
 const subCount = pid => Object.keys(S.scores?.[pid] || {}).length;
-const onlineRaters = () => Object.entries(S.presence || {});
-const expectedFor = pid => onlineRaters().filter(([, v]) => v?.self !== pid).length;
+// 제출 기대 인원 = 입장한 사람 중 그 발표의 발표자 본인을 뺀 수 (휴대폰이 잠겨 잠시 끊겨도 포함)
+const expectedFor = pid => Object.values(S.raters || {}).filter(r => r?.name && r.selfPresenterId !== pid).length;
 
 function toast(msg) {
   document.querySelector('.toast')?.remove();
@@ -49,7 +50,7 @@ async function closeCurrent() {
     ? `${p.name} 님 발표를 마칠까요?`
     : `${p.name} 님 채점을 마감하고 잠글까요?\n\n제출 ${subCount(pid)}명${missing ? ` · 미제출 ${missing}명은 무효 처리됩니다` : ''}\n잠근 뒤에는 수정할 수 없습니다.`;
   if (!confirm(msg)) return;
-  if (await setSession({ phase: 'waiting', currentPresenterId: null, [`locked/${pid}`]: true, progress: null })) S.selected = null;
+  if (await setSession({ phase: 'waiting', currentPresenterId: null, [`locked/${pid}`]: true })) S.selected = null;
 }
 async function endAll() {
   if (cur()) return toast('진행 중인 발표를 먼저 마감해 주세요.');
@@ -57,30 +58,50 @@ async function endAll() {
 }
 
 // ── 시상 ──────────────────────────────────────────────────
+// 응원 기본 선택: 6자 이상인 것 먼저, 최대 3개. 진행자가 게시 전에 바꾼다. (문구 자체로 저장 — 점수가 늘어도 어긋나지 않게)
+const defaultPick = cs => [...cs.filter(c => c.length >= 6), ...cs.filter(c => c.length < 6)].slice(0, 3);
+const MAX_CMT = 4;
 function computeAwards() {
   const rows = aggregate(S.presenters, S.scores, S.raters);
   S.awards = { rows, picks: pickWinners(rows, S.overrides) };
+  for (const a of S.awards.picks) for (const w of a.winners) {
+    if (!S.cmtSel[w.pid]) S.cmtSel[w.pid] = defaultPick(w.comments);
+    else S.cmtSel[w.pid] = S.cmtSel[w.pid].filter(c => w.comments.includes(c));
+  }
 }
-function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const winnersOf = pick => [...pick.winners].sort((x, y) => x.order - y.order);   // 같은 상 안에서는 명단 순서 (순위가 드러나지 않게)
+
+function buildSlides() {
+  const byKey = Object.fromEntries(S.awards.picks.map(p => [p.key, p]));
+  const slides = [{ kind: 'cover' }];
+  for (const k of REVEAL_ORDER) {
+    const a = AWARDS.find(x => x.key === k), ws = winnersOf(byKey[k]);
+    slides.push({ kind: 'award', key: k, label: a.label, meaning: a.meaning, count: a.count, prize: a.prize });
+    ws.forEach((w, i) => slides.push({
+      kind: 'winner', key: k, label: a.label, prize: a.prize, idx: i + 1, of: ws.length,
+      name: w.name, title: w.title, comments: (S.cmtSel[w.pid] || []).slice(0, MAX_CMT)
+    }));
+  }
+  slides.push({ kind: 'finale', groups: [...REVEAL_ORDER].reverse().map(k => ({ label: AWARDS.find(x => x.key === k).label, names: winnersOf(byKey[k]).map(w => w.name) })) });
+  return slides;
+}
 async function publishResult() {
   computeAwards();
   const ties = S.awards.picks.filter(p => p.tie && !p.overridden);
   if (ties.length && !confirm(`동점이 정리되지 않은 상이 있습니다: ${ties.map(t => t.label).join(', ')}\n지금 순서(명단 번호 순)대로 게시할까요?`)) return;
-  const byKey = Object.fromEntries(S.awards.picks.map(p => [p.key, p]));
-  const reveal = REVEAL_ORDER.map(k => {
-    const a = AWARDS.find(x => x.key === k), pick = byKey[k];
-    return {
-      key: k, label: a.label, meaning: a.meaning, prize: a.prize,
-      winners: pick.winners.map(r => ({ name: r.name, title: r.title, comments: a.count === 1 ? shuffle(r.comments).slice(0, 3) : [] }))
-    };
-  });
-  if (!confirm('결과 화면에 시상 순서를 게시하고 시상 모드로 바꿀까요?\n(점수는 게시되지 않습니다)')) return;
-  if (await setSession({ phase: 'result', reveal, resultStep: 0 })) toast('게시했습니다. “다음 상 공개”로 한 상씩 넘기세요.');
+  const slides = buildSlides();
+  const again = phaseOf() === 'result';
+  if (!confirm(`${again ? '수정한 내용으로 다시 게시할까요?' : '빔 화면을 시상 모드로 바꿀까요?'}\n\n${slides.length}장 · 점수는 나가지 않습니다.\n응원·피드백은 고른 것만 이름 없이 나갑니다.`)) return;
+  const step = again ? Math.min(S.session?.resultStep || 0, slides.length - 1) : 0;
+  if (await setSession({ phase: 'result', reveal: slides, resultStep: step })) { S.cmtOpen = false; toast('게시했습니다. “다음 →” 또는 포인터로 한 장씩 넘기세요.'); }
 }
-const stepResult = d => {
-  const n = (S.session?.reveal || []).length;
-  setSession({ resultStep: Math.max(0, Math.min(n, (S.session?.resultStep || 0) + d)) });
+const slideName = sl => !sl ? '' : sl.kind === 'cover' ? '표지 · 시상' : sl.kind === 'award' ? `${sl.label} 소개` : sl.kind === 'winner' ? `${sl.label} · ${sl.name}` : '마무리 · 축하합니다';
+const gotoStep = n => {
+  const len = (S.session?.reveal || []).length;
+  if (!len) return;
+  setSession({ resultStep: Math.max(0, Math.min(len - 1, n)) });
 };
+const stepResult = d => gotoStep((S.session?.resultStep || 0) + d);
 
 function downloadCSV() {
   const rows = aggregate(S.presenters, S.scores, S.raters);
@@ -142,7 +163,6 @@ function midCol() {
   const sel = S.selected && S.presenters[S.selected];
   const inProgress = ['presenting', 'scoring'].includes(ph) && p;
   const show = inProgress ? p : sel;
-  const showPid = inProgress ? pid : S.selected;
   const excluded = show?.scored === false;
   const card = h('div', { class: 'card now-card' },
     h('div', { class: 'lab' }, inProgress ? (ph === 'scoring' ? '채점 중' : '발표 중') : show ? '선택됨 · 아직 시작 전' : '명단에서 발표자를 고르세요'),
@@ -153,31 +173,104 @@ function midCol() {
     h('button', { class: `btn ${ph === 'presenting' && !excluded ? 'main' : 'sub'}`, disabled: ph !== 'presenting' || excluded, onclick: openScoring }, ph === 'scoring' ? '채점 열림 ✓' : '② 채점 열기'),
     h('button', { class: `btn ${ph === 'scoring' || (ph === 'presenting' && excluded) ? 'main' : 'sub'}`, disabled: !inProgress, onclick: closeCurrent }, excluded ? '③ 발표 종료' : '③ 채점 마감·잠금'));
 
+  if (ph === 'result') return resultMid();
   const nodes = [card, ctrl];
   if (inProgress && !excluded) {
     const n = subCount(pid), exp = expectedFor(pid);
-    const done = new Set(Object.keys(S.scores?.[pid] || {}));
-    const missing = onlineRaters().filter(([uid, v]) => v?.self !== pid && !done.has(uid)).map(([, v]) => v?.name || '?');
-    nodes.push(h('div', { class: 'stat' },
-      h('div', { class: 'card' }, h('div', { class: 'k' }, '제출'), h('div', { class: 'v' }, String(n), h('small', {}, ` / ${exp}명`)), h('div', { class: 'prog' }, h('i', { style: { width: `${exp ? Math.min(100, n / exp * 100) : 0}%` } }))),
-      h('div', { class: 'card' }, h('div', { class: 'k' }, '접속 중'), h('div', { class: 'v' }, String(onlineRaters().length), h('small', {}, '명')), h('div', { class: 'note', style: { marginTop: '8px' } }, `입장 기록 ${Object.keys(S.raters || {}).length}명`))));
-    nodes.push(h('div', { class: 'card', style: { padding: '14px 18px' } }, h('div', { class: 'note' },
-      ph === 'presenting' ? '발표가 끝나면 “② 채점 열기”. 그 전에는 교육생이 점수만 매겨 두고 제출은 못 합니다.'
-        : [missing.length ? ['아직 안 낸 사람 ', h('b', {}, missing.join(' · '))] : h('b', {}, '접속자 전원 제출 완료'), h('br'), '시간 제한 없음 — 거의 다 내면 “③ 채점 마감·잠금”. 미제출은 무효 처리됩니다.'])));
+    nodes.push(h('div', { class: 'card sumline' },
+      h('div', {}, h('span', { class: 'k' }, ph === 'scoring' ? '제출' : '발표 중 · 제출 대기'), h('b', {}, String(n)), h('small', {}, ` / ${exp}명`)),
+      h('div', { class: 'prog' }, h('i', { style: { width: `${exp ? Math.min(100, n / exp * 100) : 0}%` } })),
+      h('div', { class: 'note' }, ph === 'presenting' ? '발표가 끝나면 “② 채점 열기”. 그 전엔 점수만 매겨 두고 제출은 못 합니다.' : '시간 제한 없음 — 거의 다 내면 “③ 채점 마감·잠금”. 미제출은 무효.')));
   } else if (inProgress && excluded) {
     nodes.push(h('div', { class: 'card', style: { padding: '14px 18px' } }, h('div', { class: 'note' }, '평가 제외 발표입니다. 휴대폰에는 “발표 중입니다”만 보입니다. 끝나면 “③ 발표 종료”.')));
-  } else if (ph === 'closed' || ph === 'result') {
-    nodes.push(h('div', { class: 'card', style: { padding: '14px 18px' } }, h('div', { class: 'note' }, ph === 'closed' ? '전체 발표 종료. 오른쪽에서 “수상자 산출” → 확인 → “결과 화면에 게시”.' : '시상 모드. 오른쪽 “다음 상 공개”로 한 상씩 넘깁니다.')));
+  } else if (ph === 'closed') {
+    nodes.push(h('div', { class: 'card', style: { padding: '14px 18px' } }, h('div', { class: 'note' }, '전체 발표 종료. 오른쪽 “수상자 산출” → 동점 정리 → “응원·피드백 고르기” → “결과 화면에 게시”.')));
   } else {
     nodes.push(h('div', { class: 'card', style: { padding: '14px 18px' } }, h('div', { class: 'note' },
-      `접속 중 ${onlineRaters().length}명 · 진행 완료 ${Object.keys(S.session?.locked || {}).length} / ${sortedPresenters().length}`, h('br'),
-      '제비뽑기로 불린 사람을 왼쪽 명단에서 고르고 “① 발표 시작”.')));
+      `진행 완료 ${Object.keys(S.session?.locked || {}).length} / ${sortedPresenters().length} · 제비뽑기로 불린 사람을 왼쪽 명단에서 고르고 “① 발표 시작”.`)));
   }
+  nodes.push(board(inProgress && !excluded ? pid : null));
   nodes.push(h('div', { class: 'row-btns', style: { marginTop: 'auto' } },
     h('button', { class: 'btn sub', disabled: ph === 'closed' || ph === 'result', onclick: endAll }, '전체 발표 종료'),
     h('button', { class: 'btn ghost', disabled: ph === 'waiting', onclick: () => { if (confirm('대기 상태로 돌릴까요? (점수·잠금은 그대로)')) setSession({ phase: 'waiting', currentPresenterId: null }); } }, '대기로 돌리기'),
     h('button', { class: 'btn danger', onclick: resetAll }, '전체 초기화')));
   return h('div', { class: 'mid' }, nodes);
+}
+
+// 김제 퀴즈의 존 제출 현황 동그라미를 사람 단위로. 운영자만 본다.
+function board(scoringPid) {
+  const ph = phaseOf();
+  const list = circles(buildRoster(S.presenters), S.raters, S.presence);
+  const done = new Set(Object.keys(S.scores?.[scoringPid] || {}));
+  const isSelf = c => scoringPid && (c.presenterId === scoringPid || c.uids.some(u => S.raters?.[u]?.selfPresenterId === scoringPid));
+  let joined = 0, online = 0;
+  const items = list.map(c => {
+    if (c.joined) joined++;
+    if (c.online) online++;
+    let st = 'off';
+    if (isSelf(c)) st = 'self';
+    else if (!c.joined) st = 'off';
+    else if (scoringPid && c.uids.some(u => done.has(u))) st = 'done';
+    else st = 'in';
+    const away = c.joined && !c.online;
+    const tip = `${c.name}${c.role ? ` ${c.role}` : ''} — ${st === 'self' ? '발표자 본인' : st === 'done' ? '제출' : st === 'in' ? (scoringPid ? '미제출' : '입장') : '미입장'}${away ? ' · 지금 연결 끊김' : ''}`;
+    return h('div', { class: `hc ${st}${away ? ' away' : ''}${c.extra ? ' extra' : ''}`, title: tip },
+      h('span', {}, c.name), st === 'done' && h('i', {}, '✓'), c.uids.length > 1 && h('em', {}, `×${c.uids.length}`));
+  });
+  const title = scoringPid ? `제출 현황 · ${S.presenters[scoringPid]?.name} 발표` : ph === 'closed' ? '입장 현황' : '입장 현황 (빔에도 같은 동그라미가 뜹니다)';
+  return h('div', { class: 'card board' },
+    h('div', { class: 'board-h' }, h('b', {}, title), h('span', {}, `입장 ${joined} · 지금 연결 ${online}`)),
+    h('div', { class: 'hgrid' }, items),
+    h('div', { class: 'legend' },
+      h('span', {}, h('i', { class: 'hc off' }), '미입장'),
+      h('span', {}, h('i', { class: 'hc in' }), scoringPid ? '미제출' : '입장'),
+      scoringPid && h('span', {}, h('i', { class: 'hc done' }), '제출'),
+      scoringPid && h('span', {}, h('i', { class: 'hc self' }), '발표자 본인'),
+      h('span', {}, h('i', { class: 'hc in away' }), '연결 끊김(휴대폰 잠김 등)')));
+}
+
+function resultMid() {
+  const slides = S.session?.reveal || [], step = Math.min(S.session?.resultStep || 0, Math.max(0, slides.length - 1));
+  return h('div', { class: 'mid' },
+    h('div', { class: 'card now-card' },
+      h('div', { class: 'lab' }, `지금 빔 · ${step + 1} / ${slides.length}`),
+      h('div', { class: 'nm' }, slideName(slides[step])),
+      h('div', { class: 'tt' }, slides[step + 1] ? `다음: ${slideName(slides[step + 1])}` : '마지막 장입니다')),
+    h('div', { class: 'ctrl', style: { gridTemplateColumns: '1fr 2fr' } },
+      h('button', { class: 'btn sub', disabled: step <= 0, onclick: () => stepResult(-1) }, '← 이전'),
+      h('button', { class: 'btn main', disabled: step >= slides.length - 1, onclick: () => stepResult(1) }, '다음 →')),
+    h('div', { class: 'note' }, '무선 포인터·키보드(→ · PageDown · Space / ← · PageUp)로도 넘어갑니다. 아래 목록을 누르면 그 장으로 바로 갑니다.'),
+    h('div', { class: 'card slidelist' }, slides.map((sl, i) => h('button', { class: `sli ${i === step ? 'on' : ''} ${sl.kind}`, onclick: () => gotoStep(i) },
+      h('span', {}, String(i + 1)), slideName(sl), sl.kind === 'winner' && h('small', {}, `응원 ${(sl.comments || []).length}`)))),
+    h('div', { class: 'row-btns', style: { marginTop: 'auto' } },
+      h('button', { class: 'btn ghost', onclick: () => { if (confirm('시상 모드를 끄고 빔을 입장 현황으로 돌릴까요?')) setSession({ phase: 'closed' }); } }, '시상 모드 끄기'),
+      h('button', { class: 'btn danger', onclick: resetAll }, '전체 초기화')));
+}
+
+function cmtDialog() {
+  if (!S.awards) return null;
+  const byKey = Object.fromEntries(S.awards.picks.map(p => [p.key, p]));
+  return h('div', { class: 'overlay', onclick: e => { if (e.target === e.currentTarget) { S.cmtOpen = false; render(); } } },
+    h('div', { class: 'card dialog cmtdlg' },
+      h('h2', {}, '응원·피드백 고르기'),
+      h('p', {}, `수상자마다 빔에 띄울 응원을 고르세요 (최대 ${MAX_CMT}개, 쓴 사람 이름은 나가지 않습니다). 부적절한 것은 체크를 빼세요.`),
+      REVEAL_ORDER.map(k => h('div', { class: 'cg' },
+        h('h4', {}, AWARDS.find(a => a.key === k).label),
+        winnersOf(byKey[k]).map(w => {
+          const sel = new Set(S.cmtSel[w.pid] || []);
+          return h('div', { class: 'cw' },
+            h('div', { class: 'cw-h' }, h('b', {}, w.name), h('small', {}, w.title), h('span', {}, `${sel.size} / ${w.comments.length}`)),
+            w.comments.length ? w.comments.map(c => h('label', { class: 'cl' },
+              h('input', { type: 'checkbox', checked: sel.has(c), onchange: e => {
+                const cur = new Set(S.cmtSel[w.pid] || []);
+                if (e.target.checked) { if (cur.size >= MAX_CMT) { e.target.checked = false; return toast(`한 사람당 ${MAX_CMT}개까지`); } cur.add(c); } else cur.delete(c);
+                S.cmtSel[w.pid] = w.comments.filter(x => cur.has(x)); schedule();
+              } }), h('span', {}, c)))
+              : h('div', { class: 'note' }, '받은 응원이 없습니다 — 빔에는 부상 표기만 나갑니다.'));
+        }))),
+      h('div', { class: 'row-btns' },
+        h('button', { class: 'btn ghost', onclick: () => { S.cmtOpen = false; render(); } }, '닫기'),
+        h('button', { class: 'btn main', onclick: publishResult }, phaseOf() === 'result' ? '이대로 다시 게시' : '이대로 결과 화면에 게시'))));
 }
 
 function aggTable() {
@@ -214,15 +307,13 @@ function awardsView() {
 }
 
 function sideCol() {
-  const ph = phaseOf(), step = S.session?.resultStep || 0, rev = S.session?.reveal || [];
+  const ph = phaseOf();
   const nodes = [h('h3', {}, '집계', h('button', { onclick: () => { S.showAgg = !S.showAgg; render(); } }, S.showAgg ? '접기' : '펼치기'))];
   nodes.push(S.showAgg ? h('div', { class: 'card', style: { padding: '10px 12px' } }, aggTable()) : h('div', { class: 'card', style: { padding: '14px 16px' } }, h('div', { class: 'note' }, '진행 중에는 접어 두세요.')));
   nodes.push(h('div', { class: 'side', style: { marginTop: '14px' } },
     h('button', { class: 'btn sub', onclick: () => { if (ph !== 'closed' && ph !== 'result' && !confirm('아직 전체 발표 종료 전입니다. 그래도 산출할까요?')) return; S.overrides = {}; computeAwards(); render(); } }, '수상자 산출'),
-    S.awards && h('button', { class: 'btn main', onclick: publishResult }, '결과 화면에 게시'),
-    ph === 'result' && h('div', { class: 'row-btns' },
-      h('button', { class: 'btn sub', disabled: step <= 0, onclick: () => stepResult(-1) }, '← 이전'),
-      h('button', { class: 'btn main', disabled: step >= rev.length, onclick: () => stepResult(1) }, step >= rev.length ? '모두 공개됨' : `다음 상 공개 → (${rev[step]?.label || ''})`)),
+    S.awards && h('button', { class: 'btn sub', onclick: () => { S.cmtOpen = true; render(); } }, '응원·피드백 고르기'),
+    S.awards && h('button', { class: 'btn main', onclick: publishResult }, ph === 'result' ? '수정 내용 다시 게시' : '결과 화면에 게시'),
     h('button', { class: 'btn ghost', onclick: downloadCSV }, 'CSV 내려받기')));
   const aw = awardsView();
   if (aw) nodes.push(h('div', { style: { marginTop: '14px' } }, aw));
@@ -261,24 +352,14 @@ function render() {
   const nodes = [header(), h('div', { class: 'host-grid' }, listCol(), midCol(), sideCol())];
   // 편집 창은 한 번 만들어 재사용한다 (실시간 갱신으로 다시 그려도 입력 중인 내용이 지워지지 않게)
   if (S.editing) nodes.push(S.editNode ||= editDialog()); else S.editNode = null;
+  if (S.cmtOpen && S.awards) nodes.push(cmtDialog());
   if (DEMO) nodes.push(h('div', { class: 'demo-badge' }, 'DEMO · 이 브라우저 안에서만 동작'));
   mount(root, nodes);
 }
 
-// 결과 화면용 제출 진행률 — 결과 화면은 점수를 읽지 않으므로 숫자만 session에 올린다
-let lastProg = '';
-function pushProgress() {
-  const pid = cur(), p = pid && S.presenters[pid];
-  const prog = (pid && p?.scored !== false && ['presenting', 'scoring'].includes(phaseOf())) ? { submitted: subCount(pid), expected: expectedFor(pid) } : null;
-  const online = onlineRaters().length;
-  const k = JSON.stringify([prog, online]);
-  if (k === lastProg) return;
-  lastProg = k;
-  safeWrite(P('session'), { progress: prog, online }, { mode: 'update', verify: false });
-}
-
 let raf = 0;
-const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { render(); pushProgress(); }); };
+// rAF는 창이 최소화·가려지면 멈추므로 setTimeout으로 묶는다 (뒤에 있어도 최소 1초마다는 갱신)
+const schedule = () => { clearTimeout(raf); raf = setTimeout(() => { const y = document.querySelector('.cmtdlg')?.scrollTop; render(); if (y) { const d = document.querySelector('.cmtdlg'); if (d) d.scrollTop = y; } }); };
 
 async function start() {
   S.authed = true;
@@ -290,6 +371,11 @@ async function start() {
   be.watch(P('raters'), v => { S.raters = v || {}; schedule(); });
   be.watch(P('scores'), v => { S.scores = v || {}; if (S.awards) computeAwards(); schedule(); });
   be.watch(P('presence'), v => { S.presence = v || {}; schedule(); });
+  window.addEventListener('keydown', e => {
+    if (phaseOf() !== 'result' || S.editing || S.cmtOpen || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
+    if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); stepResult(1); }
+    if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); stepResult(-1); }
+  });
   window.addEventListener('beforeunload', e => { if (['presenting', 'scoring'].includes(phaseOf())) { e.preventDefault(); e.returnValue = ''; } });
 }
 
