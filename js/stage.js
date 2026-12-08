@@ -15,7 +15,7 @@ export function qrBox(url) {
     const q = window.qrcode(0, 'M'); q.addData(url); q.make();
     code = h('div', { class: 'qr', html: q.createSvgTag({ scalable: true, margin: 0 }) });
   } catch { code = h('div', { class: 'qr fail' }, url); }
-  return h('div', { class: 'qrside' }, h('div', { class: 'qrcard' }, code), h('div', { class: 'qr-cap' }, '휴대폰 카메라로 찍어 입장'));
+  return h('div', { class: 'qrside' }, h('div', { class: 'qrcard' }, code));
 }
 
 export function createStage(root, { onSlot = null } = {}) {
@@ -54,8 +54,13 @@ export function createStage(root, { onSlot = null } = {}) {
   function lobbyBody() {
     const count = h('div', { class: 'lb-count' }), grid = h('div', { class: 'cgrid' });
     B.lobby = { count, grid, map: new Map() };
+    const img = (f, cls, alt) => h('img', { class: cls, src: new URL(`../assets/${f}`, import.meta.url).href, alt });
     return h('div', { class: 'lobby2' }, qrBox(EVENT.joinUrl),
-      h('div', { class: 'joinside' }, h('div', { class: 'js-head' }, xbMark(), count), grid));
+      h('div', { class: 'joinside' },
+        h('div', { class: 'lb-title' },
+          img('xb-kicker-1line.png', 'kick', '2026 군-학 연계교육(후반기)'),
+          img('xb-title-1line.png', 'ttl', 'AI 교육과정 성과공유회')),
+        count, grid));
   }
   function updateLobby(S, st) {
     const L = B.lobby;
@@ -116,6 +121,7 @@ export function createStage(root, { onSlot = null } = {}) {
 
   function renderBoard(S) {
     const st = drawState(S.presenters, S.draw);
+    const loaded = !!S.draw && Object.keys(S.presenters || {}).length > 0;
     const ph = S.session?.phase || 'waiting', cur = S.session?.currentPresenterId;
     const sub = ph === 'closed' ? 'closed' : ph === 'live' && cur && S.presenters?.[cur] ? 'live' : 'lobby';
     if (sub !== B.sub) {
@@ -126,7 +132,7 @@ export function createStage(root, { onSlot = null } = {}) {
     }
     if (sub === 'lobby') {
       // 새로 뽑힌 번호를 찾아 잠깐 크게
-      if (ready && B.prevBy) for (const [pid, n] of Object.entries(st.by)) if (!B.prevBy[pid]) flash(n, S.presenters?.[pid]);
+      if (ready && B.prevBy && loaded) for (const [pid, n] of Object.entries(st.by)) if (!B.prevBy[pid]) flash(n, S.presenters?.[pid]);
       updateLobby(S, st);
     } else {
       const p = S.presenters?.[cur] || {};
@@ -137,7 +143,7 @@ export function createStage(root, { onSlot = null } = {}) {
         B.body.querySelectorAll('.reveal').forEach((el, i) => setTimeout(() => el.classList.add('in'), 80 + i * 160));
       }
     }
-    B.prevBy = st.by;
+    B.prevBy = loaded ? st.by : null;   // 명단·추첨을 다 받은 뒤부터 새로 뽑힌 것만 알린다 (새로고침 때 옛 추첨이 뜨지 않게)
     updateRail(S, st);
   }
 

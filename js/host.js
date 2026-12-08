@@ -14,7 +14,7 @@ const VIEW = new URLSearchParams(location.search).has('view');
 const app = document.getElementById('app');
 const stageRoot = h('div', { class: 'stage-root' }), uiRoot = h('div', { class: 'ui-root' });
 const S = {
-  online: false, session: {}, presenters: {}, raters: {}, scores: {}, presence: {}, draw: {},
+  online: false, session: {}, presenters: {}, raters: {}, scores: {}, presence: {}, draw: null,
   panel: false, qr: false, picker: null, showAgg: false, awards: null, overrides: {}, editing: false, cmtSel: {}, cmtOpen: false
 };
 let be, stage;
