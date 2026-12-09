@@ -172,6 +172,7 @@ body.pn-open .dock{right:calc(min(470px,100vw) + 14px)}
 .dk.main{background:var(--neon);color:#fff;border:0}
 .dk.on{outline:2px solid var(--hl);outline-offset:1px}
 .dk.done{color:#7ee2a8}
+.dk.fs{display:grid;place-items:center;padding:0 10px}.dk.fs svg{display:block}
 .dk-info{font-size:13px;color:#fff;padding:0 6px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .dk-hint{font-size:12px;color:var(--text-dim);padding-right:4px;white-space:nowrap}
 .dk-conn{width:9px;height:9px;border-radius:50%;background:#ff6b6b;margin:0 4px}.dk-conn.on{background:var(--ok)}

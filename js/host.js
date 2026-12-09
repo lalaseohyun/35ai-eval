@@ -226,6 +226,8 @@ async function kick(c) {
 // ── 조작 막대 (늘 보인다) ─────────────────────────────────
 const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 const togglePanel = () => { S.panel = !S.panel; render(); };
+// 전체화면 아이콘: 네 모서리가 바깥으로(켜기) / 안으로(끄기)
+const fsIcon = on => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${on ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'}"/></svg>`;
 
 // 마지막 발표 중(또는 모든 발표를 연 뒤)에는 [발표 종료], 종료 뒤에는 [✓ 발표 종료]
 function endBtn() {
@@ -242,6 +244,7 @@ function dock() {
     h('button', { class: `dk${S.panel ? ' on' : ''}`, title: '운영 패널 (O)', onclick: togglePanel }, '운영'),
     endBtn(),
     h('button', { class: `dk${b === 'result' ? ' on' : ''}`, title: '결과발표', onclick: goResult }, '결과발표'),
+    h('button', { class: 'dk fs', title: document.fullscreenElement ? '전체화면 끄기 (F)' : '전체화면 (F)', 'aria-label': '전체화면', onclick: fullscreen, html: fsIcon(!!document.fullscreenElement) }),
     h('span', { class: `dk-conn${S.online ? ' on' : ''}`, title: S.online ? '연결됨' : '연결 끊김' }));
 }
 
@@ -527,6 +530,7 @@ async function main() {
     be.watch(P('scores'), v => { S.scores = v || {}; if (S.awards) computeAwards(); schedule(); });
     be.watch(P('presence'), v => { S.presence = v || {}; schedule(); });
     addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', schedule);   // 아이콘 켜기/끄기 모양 바꾸기
     addEventListener('beforeunload', e => { if (phaseOf() === 'live') { e.preventDefault(); e.returnValue = ''; } });
   } else {
     addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') fullscreen(); });
