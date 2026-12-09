@@ -1,6 +1,6 @@
 // stage.js — 빔 무대 (16:9). 진행자 화면 바로 위에 깔린다. 모양은 X배너(261201_AI교육과정성과공유회_x배너) 그대로
 //   대기: 왼쪽 큰 QR · 오른쪽 입장한 사람 동그라미 (발표 순서는 이름 옆 번호 공)
-//   발표: 지금 발표자 + 응원 한마디 카드 벽 (멘티미터 open ended 처럼 들어오는 대로 뜬다)
+//   발표: 지금 발표자 + 응원 한마디 카드 벽 (멘티미터 open ended 처럼 들어오는 대로 뜬다) + 오른쪽 위 평가 제출 인원
 //   시상: 상 소개 → 수상자 한 명씩 + 응원·피드백
 //   메인(타이틀): 행사 제목 + 발표 순서 14칸 (아이패드에서 뽑은 번호가 채워진다)
 //   session.screen = 'title' | 'qr' 이면 진행 상태와 상관없이 그 화면을 잠깐 띄운다 (운영 중 메인·QR 보기)
@@ -144,6 +144,20 @@ export function createStage(root) {
       for (const el of W.box.children) { el.style.visibility = ''; if (el.getBoundingClientRect().bottom > bottom) el.style.visibility = 'hidden'; }
     });
   }
+  // 지금 발표자 평가를 몇 명이 냈는지 (입장한 사람 중 발표자 본인 제외가 분모)
+  function updateSubc(S, pid) {
+    const el = B.subc, p = pid && S.presenters?.[pid];
+    el.hidden = !p || p.scored === false;
+    if (el.hidden) return;
+    const n = Object.keys(S.scores?.[pid] || {}).length;
+    const exp = Object.values(S.raters || {}).filter(r => r?.name && r.selfPresenterId !== pid).length;
+    const b = el.querySelector('b');
+    if (b.textContent !== String(n)) { const was = b.textContent; b.textContent = String(n); if (was !== '' && el.dataset.pid === pid) pop(b); }
+    el.dataset.pid = pid;
+    el.querySelector('small').textContent = `/ ${exp}명`;
+    el.querySelector('.bar i').style.width = `${exp ? Math.min(100, n / exp * 100) : 0}%`;
+    el.classList.toggle('full', exp > 0 && n >= exp);
+  }
   const closedBody = () => h('div', { class: 'live2' },
     h('div', { class: 'lv-name reveal', style: { fontSize: '6.4cqw' } }, '모든 발표가 끝났습니다'),
     h('div', { class: 'lv-title reveal' }, '잠시 후 시상이 있습니다'));
@@ -151,7 +165,9 @@ export function createStage(root) {
   function buildBoard() {
     const body = h('div', { class: 'st-body' }), fl = h('div', { class: 'flash' });
     const scr = h('div', { class: 'screen xb' }, xbMark('corner-mark'), body, fl, xbBand());
-    B = { scr, body, flash: fl, sub: '', liveKey: '', wall: null };
+    const sc = h('div', { class: 'subc', hidden: true }, h('span', { class: 'k' }, '평가 제출'), h('b'), h('small'), h('i', { class: 'bar' }, h('i')));
+    scr.append(sc);
+    B = { scr, body, flash: fl, sub: '', liveKey: '', wall: null, subc: sc };
     mount(root, scr);
   }
 
@@ -180,6 +196,7 @@ export function createStage(root) {
       }
       if (sub === 'live') updateWall(S);
     }
+    updateSubc(S, sub === 'live' ? cur : null);
     B.prevBy = loaded ? st.by : null;   // 명단·추첨을 다 받은 뒤부터 새로 뽑힌 것만 알린다 (새로고침 때 옛 추첨이 뜨지 않게)
   }
 
