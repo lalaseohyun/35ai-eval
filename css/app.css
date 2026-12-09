@@ -387,6 +387,7 @@ table.agg td b{font-size:13.5px}
   background:rgba(255,255,255,.04);border:2px solid rgba(255,255,255,.08);color:rgba(255,255,255,.3);transition:.25s}
 .hc span{max-width:56px;overflow:hidden;white-space:nowrap;text-overflow:clip;text-align:center}
 .hc.in{border-color:rgba(255,255,255,.75);color:#fff;background:rgba(255,255,255,.06)}
+.hc.kick{cursor:pointer}.hc.kick:hover{filter:brightness(1.25)}
 .hc.done{background:linear-gradient(135deg,#E4007F,#5F3490 60%,#D67254);border-color:transparent;color:#fff;box-shadow:0 0 14px rgba(228,0,127,.35)}
 .hc.self{background:repeating-linear-gradient(135deg,rgba(255,255,255,.1) 0 6px,rgba(255,255,255,.02) 6px 12px);border-color:rgba(255,255,255,.2);color:var(--text-dim)}
 .hc.away{opacity:.45;border-style:dashed}

@@ -34,7 +34,7 @@ async function enter(entry, typed) {
   const res = await safeWrite(P(`raters/${S.uid}`), me);
   if (!res.ok) { S.join = { ...S.join, busy: false }; render(true); return toast(netMsg(res.error)); }
   S.me = me; S.join = { step: 'name' }; store.set(K.me(), me);
-  be.presence(P(`presence/${S.uid}`), presenceOf(me));
+  startPresence();
   render(true);
 }
 
@@ -295,6 +295,17 @@ async function syncSubmitted() {
   }));
 }
 
+let presOff = null;
+function startPresence() { presOff?.(); presOff = be.presence(P(`presence/${S.uid}`), presenceOf(S.me)); }
+function leave() {
+  presOff?.(); presOff = null;
+  be.remove(P(`presence/${S.uid}`)).catch(() => {});
+  for (const pid of Object.keys(S.presenters || {})) { store.del(K.draft(pid)); store.del(K.cheer(pid)); store.del(K.sent(pid)); }
+  store.del(K.me()); store.del(K.sub()); checked.clear();
+  S.me = null; S.join = { step: 'name' }; S.edit = null; S.manual = null; S.mine = false; S.mineVals = {}; S.error = null;
+  render(true);
+}
+
 async function main() {
   if (DEMO) document.body.append(h('div', { class: 'demo-badge' }, 'DEMO'));
   render();
@@ -305,14 +316,11 @@ async function main() {
     const r = await be.get(P(`raters/${S.uid}`)).catch(() => null);
     if (r?.name) { S.me = r; store.set(K.me(), r); }
   }
-  if (S.me) be.presence(P(`presence/${S.uid}`), presenceOf(S.me));
-  // 진행자가 “전체 초기화”로 내 입장 기록을 지우면 같은 이름으로 다시 등록한다 (다시 입장할 필요 없음)
-  be.watch(P(`raters/${S.uid}`), async v => {
+  if (S.me) startPresence();
+  // 진행자가 “전체 초기화”나 “내보내기”로 내 입장 기록을 지우면 처음 입장 화면으로 돌아간다
+  be.watch(P(`raters/${S.uid}`), v => {
     if (v || !S.me) return;
-    store.del(K.sub()); checked.clear();
-    await safeWrite(P(`raters/${S.uid}`), S.me);
-    be.presence(P(`presence/${S.uid}`), presenceOf(S.me));
-    render(true);
+    leave();
   }, () => {});
   onConnection(on => { S.online = on; document.querySelector('.ph-top .conn')?.classList.toggle('on', on); });
   const fail = e => mount(root, h('div', { class: 'ph' }, msgView('아직 열리지 않았어요', ['진행자에게 알려 주세요.', h('br'), String(e?.code || e?.message || e)])));

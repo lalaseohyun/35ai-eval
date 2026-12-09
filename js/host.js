@@ -189,7 +189,7 @@ function downloadCSV() {
 }
 
 async function resetAll() {
-  const v = prompt('모든 점수·평가자·발표 순서 추첨·진행 상태를 지웁니다. 되돌릴 수 없습니다.\n계속하려면 “초기화”라고 입력하세요.');
+  const v = prompt('모든 점수·응원·입장한 사람·발표 순서 추첨·진행 상태를 지웁니다. 되돌릴 수 없습니다.\n입장한 휴대폰은 모두 처음 입장 화면으로 돌아갑니다.\n계속하려면 “초기화”라고 입력하세요.');
   if (v !== '초기화') return;
   // 규칙상 점수·평가자·추첨은 하나씩 지우는 것만 허용되므로 경로별로 null을 보낸다 (명단은 그대로)
   const patch = { session: { phase: 'title' } };
@@ -202,7 +202,20 @@ async function resetAll() {
   const res = await safeWrite(P(''), patch, { mode: 'update', verify: false });
   if (!res.ok) return toast(`초기화 실패: ${res.error}`);
   S.awards = null; S.overrides = {}; S.cmtSel = {};
-  toast('초기화했습니다. 접속 중인 휴대폰은 자동으로 다시 등록됩니다.');
+  toast('초기화했습니다. 입장한 휴대폰은 모두 입장 화면으로 돌아갑니다.');
+}
+// 한 사람만 내보내기 (테스트로 들어온 사람 등): 입장 기록·낸 점수를 지우면 그 휴대폰은 입장 화면으로 돌아간다
+async function kick(c) {
+  if (!c.joined || !c.uids.length) return;
+  const nScore = c.uids.reduce((a, u) => a + Object.values(S.scores || {}).filter(m => m?.[u]).length, 0);
+  if (!confirm(`${c.name} 님을 내보낼까요?${c.uids.length > 1 ? ` (휴대폰 ${c.uids.length}대)` : ''}\n그 휴대폰은 처음 입장 화면으로 돌아갑니다.${nScore ? `\n낸 점수 ${nScore}개도 함께 지웁니다.` : ''}`)) return;
+  const patch = {};
+  for (const u of c.uids) {
+    patch[`raters/${u}`] = null; patch[`presence/${u}`] = null;
+    for (const [pid, m] of Object.entries(S.scores || {})) if (m?.[u]) patch[`scores/${pid}/${u}`] = null;
+  }
+  const res = await safeWrite(P(''), patch, { mode: 'update', verify: false });
+  toast(res.ok ? `${c.name} 님을 내보냈습니다` : `실패: ${res.error}`);
 }
 
 // ── 조작 막대 (늘 보인다) ─────────────────────────────────
@@ -289,7 +302,7 @@ function board(scoringPid) {
     else st = 'in';
     const away = c.joined && !c.online;
     const tip = `${c.name}${c.role ? ` ${c.role}` : ''} — ${st === 'self' ? '발표자 본인' : st === 'done' ? '제출' : st === 'in' ? (scoringPid ? '미제출' : '입장') : '미입장'}${away ? ' · 지금 연결 끊김' : ''}`;
-    return h('div', { class: `hc ${st}${away ? ' away' : ''}${c.extra ? ' extra' : ''}`, title: tip },
+    return h('div', { class: `hc ${st}${away ? ' away' : ''}${c.extra ? ' extra' : ''}${c.joined ? ' kick' : ''}`, title: c.joined ? `${tip} · 눌러서 내보내기` : tip, onclick: c.joined ? () => kick(c) : null },
       h('span', {}, c.name), st === 'done' && h('i', {}, '✓'), c.uids.length > 1 && h('em', {}, `×${c.uids.length}`));
   });
   return h('div', { class: 'card board' },
@@ -300,7 +313,8 @@ function board(scoringPid) {
       h('span', {}, h('i', { class: 'hc in' }), scoringPid ? '미제출' : '입장'),
       scoringPid && h('span', {}, h('i', { class: 'hc done' }), '제출'),
       scoringPid && h('span', {}, h('i', { class: 'hc self' }), '본인'),
-      h('span', {}, h('i', { class: 'hc in away' }), '연결 끊김')));
+      h('span', {}, h('i', { class: 'hc in away' }), '연결 끊김'),
+      h('span', {}, '입장한 사람을 누르면 내보내기')));
 }
 
 function orderSection() {
