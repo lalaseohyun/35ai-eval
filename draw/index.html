@@ -642,11 +642,13 @@ function confetti(cv, main) {
 }
 
 /* ================= 화면 ================= */
+const allDrawn = () => ready() && !st.free.length;
 function renderGo() {
-  const left = st.free.length, ok = ready() && D.online, go = $('go');
-  go.disabled = busy || !ok || !left || !st.undrawn.length;
-  go.textContent = !ready() ? '연결 중…' : ready() && !left ? '모두 뽑았어요' : '추첨하기';
-  go.classList.toggle('ready', !go.disabled);
+  const ok = ready() && D.online, go = $('go'), all = allDrawn();
+  // 모두 뽑으면 '추첨하기' 자리가 '결과보기'로 바뀐다 (누르면 발표 순서)
+  go.disabled = busy || (!all && (!ok || !st.undrawn.length));
+  go.textContent = !ready() ? '연결 중…' : all ? '결과보기' : '추첨하기';
+  go.classList.toggle('ready', !go.disabled && !all);
   $('err').textContent = err || (ready() && !D.online ? '인터넷 연결이 끊겼어요' : '');
 }
 function renderBoard() {
@@ -676,7 +678,7 @@ function openPick() {
   clearTimeout(pickT); pickT = setTimeout(closePick, 45000);   // 열어만 두고 떠나면 닫기
 }
 function closePick() { clearTimeout(pickT); $('pick').hidden = true; }
-$('go').addEventListener('click', openPick);
+$('go').addEventListener('click', () => (allDrawn() ? openOrder() : openPick()));
 $('pkX').addEventListener('click', closePick);
 $('pick').addEventListener('click', e => { if (e.target === $('pick')) closePick(); });
 
