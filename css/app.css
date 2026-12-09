@@ -362,6 +362,28 @@ table.agg td b{font-size:13.5px}
 .ttl-main .ttl{width:82cqw;height:auto}
 .ttl-when{display:flex;align-items:center;gap:1.4cqw;margin-top:1.2cqw;font-size:2.1cqw;font-weight:700;color:#fff;text-shadow:0 .2cqw 1.2cqw rgba(10,8,40,.6)}
 .ttl-when::before,.ttl-when::after{content:"";width:2.8cqw;height:.3cqw;background:var(--neon-pink)}
+/* 메인 + 발표 순서 14칸 */
+.tb{display:none}
+.ttl-sc.wd .ttl-main{gap:1.2cqw}
+.ttl-sc.wd .ttl-main .kick{height:2.7cqw}
+.ttl-sc.wd .ttl-main .ttl{width:62cqw}
+.ttl-sc.wd .ttl-when{margin-top:.1cqw;font-size:1.7cqw}
+.ttl-sc.wd .tb{display:flex;flex-direction:column;gap:1cqw;width:100%;max-width:88cqw;margin-top:1.8cqw}
+.tb-h{display:flex;align-items:center;gap:.9cqw;font-size:1.7cqw;font-weight:800;color:#fff}
+.tb-h::before{content:"";width:2cqw;height:.3cqw;background:var(--neon-pink)}
+.tb-h span{color:rgba(255,255,255,.6);font-weight:600}
+.tb-grid{display:grid;grid-template-columns:repeat(var(--cols,7),minmax(0,1fr));gap:1cqw}
+.ts{display:flex;flex-direction:column;align-items:center;gap:.7cqw;min-width:0;padding:1.2cqw .3cqw 1cqw;border-radius:1cqw;border:1px dashed rgba(255,255,255,.26);background:rgba(255,255,255,.04)}
+.ts.on{border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.12)}
+.ts .no{display:grid;place-items:center;width:5cqw;height:5cqw}
+.ts .no .ball{font-size:5cqw}
+.ts .no i{font-style:normal;font-family:var(--display);font-weight:700;font-size:2.2cqw;color:rgba(255,255,255,.45)}
+.ts .nm{font-size:2.1cqw;font-weight:800;color:#fff;line-height:1.3;min-height:1.3em;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 방금 공개된 칸: 가운데 큰 알림이 사라질 때쯤 튀어나온다 */
+.ts.new{animation:tsGlow .8s 2.3s both}
+.ts.new .no,.ts.new .nm{animation:tsIn .75s 2.3s both}
+@keyframes tsIn{0%{opacity:0;transform:scale(.4)}60%{opacity:1;transform:scale(1.15)}100%{opacity:1;transform:none}}
+@keyframes tsGlow{0%{box-shadow:none}100%{box-shadow:0 0 0 .2cqw #fff,0 0 2cqw rgba(228,0,127,.8)}}
 
 /* ③ 시상 슬라이드 — X배너 톤 */
 .screen.aw .stage{padding:8.5cqw 6cqw 7cqw}

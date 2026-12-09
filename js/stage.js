@@ -2,6 +2,7 @@
 //   대기: 왼쪽 큰 QR · 오른쪽 입장한 사람 동그라미 (발표 순서는 이름 옆 번호 공)
 //   발표: 지금 발표자 + 응원 한마디 카드 벽 (멘티미터 open ended 처럼 들어오는 대로 뜬다)
 //   시상: 상 소개 → 수상자 한 명씩 + 응원·피드백
+//   메인(타이틀): 행사 제목 + 발표 순서 14칸 (아이패드에서 뽑은 번호가 채워진다)
 //   session.screen = 'title' | 'qr' 이면 진행 상태와 상관없이 그 화면을 잠깐 띄운다 (운영 중 메인·QR 보기)
 import { EVENT, REVEAL_ORDER } from './config.js';
 import { h, mount, laurel, ball, xbMark, xbBand, projLine } from './ui.js';
@@ -21,26 +22,31 @@ export function qrBox(url) {
 }
 
 const WALL_MAX = 12;
-// 추첨 번호는 아이패드에서 캡슐이 열린 뒤(draw/shown)에 빔에 띄운다. 공개 신호가 안 오면 15초 뒤에라도 띄운다
-const HOLD_MS = 15000;
+// 추첨 번호는 아이패드에서 캡슐이 열리고(draw/shown) 4.5초 뒤에 빔에 띄운다. 공개 신호가 안 오면 20초 뒤에라도 띄운다
+const SHOW_DELAY = 4500, HOLD_MS = 20000;
 const hue = id => { let x = 0; for (const ch of String(id)) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return x % 7; };
 
 export function createStage(root) {
   let mode = '', B = null, ready = false, slideKey = '';
-  const seenAt = new Map();
+  const seenAt = new Map(), shownAt = new Map(), out = new Set();
   let drawSeeded = false, holdT = 0, lastS = null;
   /** 아직 공개되지 않은 번호를 뺀 추첨 데이터 */
   function visibleDraw(S) {
     const d = S.draw || {}, by = d.by || {}, shown = d.shown || {}, now = Date.now();
     if (!S.draw || !Object.keys(S.presenters || {}).length) return d;
-    for (const pid of [...seenAt.keys()]) if (!by[pid]) seenAt.delete(pid);
+    for (const pid of [...seenAt.keys()]) if (!by[pid]) { seenAt.delete(pid); shownAt.delete(pid); out.delete(pid); }
     const hide = new Set();
     let next = Infinity;
     for (const pid of Object.keys(by)) {
-      if (!seenAt.has(pid)) seenAt.set(pid, drawSeeded ? now : 0);   // 화면을 연 순간 이미 있던 번호는 바로 보인다
-      if (shown[pid]) continue;
-      const left = seenAt.get(pid) + HOLD_MS - now;
-      if (left > 0) { hide.add(pid); next = Math.min(next, left); }
+      const first = !seenAt.has(pid);
+      if (first) seenAt.set(pid, drawSeeded ? now : 0);   // 화면을 연 순간 이미 있던 번호는 바로 보인다
+      if (out.has(pid)) continue;                          // 한 번 띄운 번호는 계속 보인다
+      let left;
+      if (shown[pid]) {
+        if (!shownAt.has(pid)) shownAt.set(pid, first ? 0 : now);   // 번호와 공개 신호가 함께 오면(진행자 대신 뽑기) 바로
+        left = shownAt.get(pid) + SHOW_DELAY - now;
+      } else left = seenAt.get(pid) + HOLD_MS - now;
+      if (left > 0) { hide.add(pid); next = Math.min(next, left); } else out.add(pid);
     }
     drawSeeded = true;
     clearTimeout(holdT);
@@ -177,14 +183,44 @@ export function createStage(root) {
     B.prevBy = loaded ? st.by : null;   // 명단·추첨을 다 받은 뒤부터 새로 뽑힌 것만 알린다 (새로고침 때 옛 추첨이 뜨지 않게)
   }
 
-  // ── 입장 전 첫 화면: 타이틀만 ────────────────────────────
+  // ── 메인 화면: 타이틀 + 발표 순서 14칸 ─────────────────────
   function buildTitle() {
-    mount(root, h('div', { class: 'screen xb ttl-sc' },
+    const grid = h('div', { class: 'tb-grid' }), cnt = h('span'), fl = h('div', { class: 'flash' });
+    const scr = h('div', { class: 'screen xb ttl-sc' },
       h('div', { class: 'ttl-main' },
         img('xb-kicker-1line.png', 'kick', '2026 군-학 연계교육(후반기)'),
         img('xb-title-1line.png', 'ttl', 'AI 교육과정 성과공유회'),
-        h('div', { class: 'ttl-when' }, `${EVENT.when} · ${EVENT.place}`)),
-      xbBand()));
+        h('div', { class: 'ttl-when' }, `${EVENT.when} · ${EVENT.place}`),
+        h('div', { class: 'tb' }, h('div', { class: 'tb-h' }, '발표 순서', cnt), grid)),
+      fl, xbBand());
+    B = { scr, flash: fl, tb: { grid, cnt, map: new Map() }, prevBy: null };
+    mount(root, scr);
+  }
+  function renderTitle(S) {
+    const st = drawState(S.presenters, S.draw), T = B.tb;
+    const loaded = !!S.draw && Object.keys(S.presenters || {}).length > 0;
+    const fresh = ready && B.prevBy && loaded ? Object.keys(st.by).filter(pid => !B.prevBy[pid]) : [];
+    for (const pid of fresh) flash(st.by[pid], S.presenters?.[pid]);   // 가운데 크게 → 사라지면서 칸이 채워진다
+    const newN = fresh.length ? st.by[fresh[fresh.length - 1]] : null;
+    B.scr.classList.toggle('wd', st.N > 0);
+    T.grid.style.setProperty('--cols', st.N > 8 ? Math.ceil(st.N / 2) : Math.max(1, st.N));
+    st.slots.forEach((s, i) => {
+      let el = T.map.get(s.n);
+      if (!el) { el = h('div', { class: 'ts' }, h('span', { class: 'no' }), h('span', { class: 'nm' })); T.map.set(s.n, el); }
+      const name = s.pid ? S.presenters?.[s.pid]?.name || '' : '';
+      if (el.dataset.k !== `${s.pid || ''}|${name}`) {
+        el.dataset.k = `${s.pid || ''}|${name}`;
+        el.querySelector('.no').replaceChildren(s.pid ? ball(s.n) : h('i', {}, String(s.n)));
+        el.querySelector('.nm').textContent = name;
+        el.classList.toggle('on', !!s.pid);
+        if (!s.pid) el.classList.remove('new');
+      }
+      if (s.n === newN) { T.grid.querySelectorAll('.ts.new').forEach(x => x.classList.remove('new')); void el.offsetWidth; el.classList.add('new'); }
+      if (T.grid.children[i] !== el) T.grid.insertBefore(el, T.grid.children[i] || null);
+    });
+    for (const [n, el] of T.map) if (n > st.N) { el.remove(); T.map.delete(n); }
+    T.cnt.textContent = st.N ? ` · ${Object.keys(st.by).length} / ${st.N}` : '';
+    B.prevBy = loaded ? st.by : null;
   }
 
   // ── 시상 슬라이드 ───────────────────────────────────────
@@ -244,7 +280,7 @@ export function createStage(root) {
       const want = scr === 'title' ? 'title' : scr === 'qr' ? 'board'
         : ph === 'result' && (S.session.reveal || []).length ? 'result' : ph === 'title' ? 'title' : 'board';
       if (want !== mode) { mode = want; slideKey = ''; if (want === 'board') buildBoard(); if (want === 'title') buildTitle(); }
-      if (mode === 'result') renderResult(S); else if (mode === 'board') renderBoard(S);
+      if (mode === 'result') renderResult(S); else if (mode === 'board') renderBoard(S); else renderTitle(S);
       ready = true;
     }
   };
