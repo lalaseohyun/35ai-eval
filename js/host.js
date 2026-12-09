@@ -7,7 +7,7 @@ import { SEED_PRESENTERS, AWARDS, REVEAL_ORDER, ITEMS, EVENT } from './config.js
 import { aggregate, pickWinners, fmt } from './score.js';
 import { h, mount, ball } from './ui.js';
 import { buildRoster, circles, drawState } from './roster.js';
-import { createStage } from './stage.js?v=1209g';
+import { createStage } from './stage.js?v=1209h';
 import { claimSlot, releaseSlot } from './draw.js?v=1209d';
 
 const VIEW = new URLSearchParams(location.search).has('view');
@@ -63,12 +63,17 @@ function stepPresenter(d) {
   const i = order.indexOf(cur());
   const next = i < 0 ? (d > 0 ? order[0] : null) : order[i + d];
   if (next) startPresenter(next);
-  else toast(d > 0 ? '마지막 발표입니다. 끝났으면 [운영] → 전체 발표 종료' : '첫 발표입니다');
+  else if (d > 0) { if (phaseOf() === 'live') endAll(); }   // 마지막 발표에서 → 는 전체 발표 종료
+  else toast('첫 발표입니다');
 }
 async function endAll() {
-  const left = DS().order.filter(pid => !opened(pid)).map(pid => S.presenters[pid].name);
-  if (!confirm(`전체 발표를 종료할까요?\n휴대폰 채점이 모두 닫히고 “수고하셨습니다”가 뜹니다.${left.length ? `\n\n아직 시작하지 않은 발표: ${left.join(', ')}` : ''}`)) return;
-  setSession({ phase: 'closed', screen: null });
+  const pid = cur(), p = pid && S.presenters[pid];
+  const left = DS().order.filter(x => !opened(x)).map(x => S.presenters[x].name);
+  const lines = ['전체 발표를 종료할까요?', '휴대폰 채점이 모두 닫히고 “수고하셨습니다”가 뜹니다.'];
+  if (p && p.scored !== false) lines.push('', `지금 발표 ${p.name} · 평가 제출 ${subCount(pid)} / ${expectedFor(pid)}명`);
+  if (left.length) lines.push('', `아직 시작하지 않은 발표: ${left.join(', ')}`);
+  if (!confirm(lines.join('\n'))) return;
+  if (await setSession({ phase: 'closed', screen: null })) toast('전체 발표를 종료했습니다. 빔에 마무리 화면이 뜹니다.');
 }
 const reopen = () => setSession({ phase: 'live', screen: null });
 const toWaiting = () => setSession({ phase: 'waiting', currentPresenterId: null, screen: null });
@@ -222,12 +227,20 @@ async function kick(c) {
 const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 const togglePanel = () => { S.panel = !S.panel; render(); };
 
+// 마지막 발표 중(또는 모든 발표를 연 뒤)에는 [발표 종료], 종료 뒤에는 [✓ 발표 종료]
+function endBtn() {
+  const ph = phaseOf(), order = DS().order;
+  if (ph === 'closed') return h('button', { class: `dk done${beam() === 'live' ? ' on' : ''}`, title: '전체 발표 종료됨 (다시 열기는 운영 패널)', onclick: () => { if (S.session?.screen) setSession({ screen: null }); } }, '✓ 발표 종료');
+  if (ph === 'live' && order.length && (cur() === order[order.length - 1] || order.every(opened))) return h('button', { class: 'dk main', title: '전체 발표 종료 (마지막 발표에서 → 키)', onclick: endAll }, '발표 종료');
+  return null;
+}
 function dock() {
   const b = beam();
   return h('div', { class: 'dock' },
     h('button', { class: `dk${b === 'title' ? ' on' : ''}`, title: '메인 타이틀 화면 (M)', onclick: showMain }, '메인'),
     h('button', { class: `dk${b === 'qr' ? ' on' : ''}`, title: '입장 QR 화면 (Q)', onclick: showQR }, 'QR'),
     h('button', { class: `dk${S.panel ? ' on' : ''}`, title: '운영 패널 (O)', onclick: togglePanel }, '운영'),
+    endBtn(),
     h('button', { class: `dk${b === 'result' ? ' on' : ''}`, title: '결과발표', onclick: goResult }, '결과발표'),
     h('span', { class: `dk-conn${S.online ? ' on' : ''}`, title: S.online ? '연결됨' : '연결 끊김' }));
 }

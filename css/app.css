@@ -171,6 +171,7 @@ body.pn-open .dock{right:calc(min(470px,100vw) + 14px)}
 .dk:hover{border-color:var(--hl)}
 .dk.main{background:var(--neon);color:#fff;border:0}
 .dk.on{outline:2px solid var(--hl);outline-offset:1px}
+.dk.done{color:#7ee2a8}
 .dk-info{font-size:13px;color:#fff;padding:0 6px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .dk-hint{font-size:12px;color:var(--text-dim);padding-right:4px;white-space:nowrap}
 .dk-conn{width:9px;height:9px;border-radius:50%;background:#ff6b6b;margin:0 4px}.dk-conn.on{background:var(--ok)}
@@ -320,6 +321,15 @@ table.agg td b{font-size:13.5px}
 .live3 .lv-name{font-size:6.2cqw;margin-top:.5cqw}
 .live3 .lv-title{font-size:2cqw;margin-top:.7cqw;border-left:0;padding-left:0}
 .live3 .lv-note{margin-top:.8cqw}
+/* 전체 발표 종료: 한 명씩 체크 */
+.fin-t{font-family:var(--display);font-weight:700;font-size:5.4cqw;line-height:1.15;color:#fff;text-shadow:0 .4cqw 2.4cqw rgba(10,8,40,.55)}
+.fin-grid{width:88cqw;margin:2.6cqw 0 1cqw}
+.ts.fin{position:relative}
+.ts.fin .nm{font-size:1.9cqw}
+.ts.fin:not(.ok){opacity:.4}
+.ts.fin.ok::after{content:"✓";position:absolute;right:-.7cqw;top:-.7cqw;width:2.5cqw;height:2.5cqw;border-radius:50%;display:grid;place-items:center;
+  background:#22c55e;color:#fff;font-size:1.5cqw;font-weight:900;box-shadow:0 0 0 .2cqw #12153a,0 .3cqw .8cqw rgba(0,0,0,.4);animation:finCk .55s calc(1s + var(--i,0) * .1s) both}
+@keyframes finCk{0%{opacity:0;transform:scale(.3)}60%{opacity:1;transform:scale(1.25)}100%{opacity:1;transform:none}}
 /* 발표 중 오른쪽 위: 평가 제출 인원 */
 .subc{position:absolute;right:3cqw;top:3cqw;z-index:3;display:grid;grid-template-columns:auto auto;align-items:baseline;column-gap:.5cqw;row-gap:.6cqw;
   padding:.9cqw 1.5cqw 1cqw;border-radius:1.2cqw;background:rgba(14,16,48,.72);border:1px solid rgba(255,255,255,.18);box-shadow:0 .8cqw 2.4cqw rgba(0,0,0,.35);color:#fff}

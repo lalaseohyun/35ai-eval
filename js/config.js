@@ -63,6 +63,6 @@ export const AWARDS = [
   { key: 'innovation', label: 'AI혁신상',   count: 1, prize: ['Claude', '1년 이용권'],  meaning: '가장 높은 종합 평가를 받은 프로젝트' },
   { key: 'creativity', label: '창의구현상', count: 3, prize: ['Claude', '6개월 이용권'], meaning: '자신만의 아이디어를 결과물로 구현한 프로젝트' },
   { key: 'value',      label: '가치발견상', count: 4, prize: ['Claude', '3개월 이용권'], meaning: '일상과 업무에서 의미 있는 활용가치를 발견한 프로젝트' },
-  { key: 'growth',     label: '도전성장상', count: 5, prize: ['', '도서상품권 3만원'],   meaning: '새로운 기술에 도전하며 성장한 프로젝트' }
+  { key: 'growth',     label: '도전성장상', count: 5, prize: ['', '도서상품권 2만원'],   meaning: '새로운 기술에 도전하며 성장한 프로젝트' }
 ];
 export const REVEAL_ORDER = ['growth', 'value', 'creativity', 'innovation'];

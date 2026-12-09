@@ -158,9 +158,22 @@ export function createStage(root) {
     el.querySelector('.bar i').style.width = `${exp ? Math.min(100, n / exp * 100) : 0}%`;
     el.classList.toggle('full', exp > 0 && n >= exp);
   }
-  const closedBody = () => h('div', { class: 'live2' },
-    h('div', { class: 'lv-name reveal', style: { fontSize: '6.4cqw' } }, '모든 발표가 끝났습니다'),
-    h('div', { class: 'lv-title reveal' }, '잠시 후 시상이 있습니다'));
+  // 전체 발표 종료: 발표 순서대로 한 명씩 ✓ 가 찍힌다 (시작하지 않은 발표는 흐리게)
+  function closedBody(S, st) {
+    const opened = S.session?.opened || {};
+    const grid = h('div', { class: 'tb-grid' }, st.order.map((pid, i) => {
+      const n = st.by[pid];
+      const el = h('div', { class: `ts on fin${opened[pid] ? ' ok' : ''}` },
+        h('span', { class: 'no' }, n ? ball(n) : h('i', {}, '–')), h('span', { class: 'nm' }, S.presenters?.[pid]?.name || ''));
+      el.style.setProperty('--i', i);
+      return el;
+    }));
+    grid.style.setProperty('--cols', st.order.length > 8 ? Math.ceil(st.order.length / 2) : Math.max(1, st.order.length));
+    return h('div', { class: 'live2 fin-wrap' },
+      h('div', { class: 'fin-t reveal' }, '모든 발표가 끝났습니다'),
+      h('div', { class: 'fin-grid reveal' }, grid),
+      h('div', { class: 'lv-title reveal' }, '잠시 후 시상이 있습니다'));
+  }
 
   function buildBoard() {
     const body = h('div', { class: 'st-body' }), fl = h('div', { class: 'flash' });
@@ -188,10 +201,11 @@ export function createStage(root) {
       updateLobby(S, st);
     } else {
       const p = S.presenters?.[cur] || {};
-      const key = sub === 'live' ? `${cur}|${p.name}|${p.title}|${st.by[cur]}|${p.scored}` : 'closed';
+      const key = sub === 'live' ? `${cur}|${p.name}|${p.title}|${st.by[cur]}|${p.scored}`
+        : `closed|${st.order.map(x => `${x}:${st.by[x] || ''}:${S.presenters?.[x]?.name}:${S.session?.opened?.[x] ? 1 : 0}`).join()}`;
       if (key !== B.liveKey) {
         B.liveKey = key; B.wall = null;
-        B.body.replaceChildren(sub === 'live' ? liveBody(S, st) : closedBody());
+        B.body.replaceChildren(sub === 'live' ? liveBody(S, st) : closedBody(S, st));
         B.body.querySelectorAll('.reveal').forEach((el, i) => setTimeout(() => el.classList.add('in'), 80 + i * 160));
       }
       if (sub === 'live') updateWall(S);
