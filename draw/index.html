@@ -64,8 +64,8 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none
 .err:empty{display:none}
 
 /* 결과보기 (오른쪽 아래 숨은 버튼) → 발표 순서 14칸 */
-.peek{position:fixed;right:calc(var(--u)*1.2);bottom:calc(var(--u)*.9 + env(safe-area-inset-bottom));z-index:20;padding:calc(var(--u)*.8) calc(var(--u)*1.2);
-  font-size:calc(var(--u)*1.35);font-weight:600;color:#2a2766;opacity:.28}
+.peeks{position:fixed;right:calc(var(--u)*1.2);bottom:calc(var(--u)*.9 + env(safe-area-inset-bottom));z-index:20;display:flex;align-items:center;gap:calc(var(--u)*.4)}
+.peek{padding:calc(var(--u)*.8) calc(var(--u)*1.2);font-size:calc(var(--u)*1.35);font-weight:600;color:#2a2766;opacity:.28}
 .peek:active{opacity:.7}
 .ob{position:fixed;inset:0;z-index:45;display:grid;place-items:center;background:rgba(8,10,34,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:fade .25s}
 .ob-card{width:min(94vw,calc(var(--u)*96));display:flex;flex-direction:column;gap:calc(var(--u)*1.4);padding:calc(var(--u)*2.6) calc(var(--u)*2.6) calc(var(--u)*2.2);
@@ -256,7 +256,10 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none
 </div>
 
 <button class="gear" id="gear" type="button" aria-label="관리">⚙</button>
-<button class="peek" id="peek" type="button">결과보기</button>
+<div class="peeks">
+  <button class="peek" id="rst" type="button">추첨 초기화</button>
+  <button class="peek" id="peek" type="button">결과보기</button>
+</div>
 <div class="ob" id="ob" hidden>
   <div class="ob-card">
     <div class="bh">발표 순서 <span id="cnt"></span><em class="net off" id="net">연결 중</em></div>
@@ -748,6 +751,20 @@ function closeReveal() {
   M.clearTray(); newN = null; renderBoard();
 }
 
+/* ---------- 추첨 초기화: 뽑은 번호를 모두 지우고 공을 전부 추첨기로 ---------- */
+async function resetDraw() {
+  if (busy) return;
+  const n = Object.keys(st.by).length;
+  if (!n) return alert('아직 뽑은 번호가 없어요.');
+  if (!confirm(`발표 순서 추첨을 모두 지우고 처음부터 다시 할까요?\n뽑은 ${n}명의 번호가 지워지고, 진행 화면의 발표 순서도 비워집니다.`)) return;
+  const patch = {};
+  for (let k = 1; k <= st.N; k++) patch[`slots/${k}`] = null;
+  for (const pid of new Set([...Object.keys(D.presenters || {}), ...Object.keys(st.by)])) { patch[`by/${pid}`] = null; patch[`at/${pid}`] = null; }
+  const r = await safeWrite(P('draw'), patch, { mode: 'update', verify: false });
+  if (!r.ok) alert(`실패: ${r.error}`);
+}
+$('rst').addEventListener('click', () => { closeOrder(); resetDraw(); });
+
 /* ---------- 관리 (진행 요원) ---------- */
 const lastDrawn = () => Object.entries(st.by).map(([pid, n]) => ({ pid, n, at: D.draw?.at?.[pid] || 0 })).sort((a, b) => b.at - a.at || b.n - a.n)[0];
 function openAdmin() {
@@ -760,13 +777,7 @@ function openAdmin() {
       if (!last || !confirm(`마지막으로 뽑은 ${nameOf(last.pid)} 님의 ${last.n}번을 지울까요?\n(그분이 다시 뽑을 수 있게 됩니다)`)) return;
       const r = await releaseSlot(last.pid, last.n); if (!r.ok) alert(`실패: ${r.error}`); close();
     } }, last ? `마지막 뽑기 취소 — ${nameOf(last.pid)} ${last.n}번` : '마지막 뽑기 취소'),
-    h('button', { class: 'mb warn', type: 'button', disabled: !Object.keys(st.by).length, onclick: async () => {
-      if (!confirm('발표 순서 추첨을 모두 지우고 처음부터 다시 할까요?\n진행 화면의 발표 순서도 비워집니다.')) return;
-      const patch = {};
-      for (let n = 1; n <= st.N; n++) patch[`slots/${n}`] = null;
-      for (const pid of new Set([...Object.keys(D.presenters || {}), ...Object.keys(st.by)])) { patch[`by/${pid}`] = null; patch[`at/${pid}`] = null; }
-      const r = await safeWrite(P('draw'), patch, { mode: 'update', verify: false }); if (!r.ok) alert(`실패: ${r.error}`); close();
-    } }, '처음부터 다시 (전부 지우기)'),
+    h('button', { class: 'mb warn', type: 'button', disabled: !Object.keys(st.by).length, onclick: async () => { await resetDraw(); close(); } }, '처음부터 다시 (전부 지우기)'),
     h('button', { class: 'mb', type: 'button', onclick: () => { SFX.set(!SFX.on); if (SFX.on) SFX.pop(); close(); } }, SFX.on ? '효과음 끄기' : '효과음 켜기'),
     document.documentElement.requestFullscreen ? h('button', { class: 'mb', type: 'button', onclick: () => { (fsOn ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); close(); } }, fsOn ? '전체 화면 끄기' : '전체 화면') : null,
     h('button', { class: 'mb', type: 'button', onclick: () => location.reload() }, '새로고침'),
