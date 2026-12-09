@@ -1,4 +1,4 @@
-// rater.js — ① 교육생 휴대폰
+// rater.js — ① 교육생 휴대폰 (즐거운 상호피드백 시간)
 //   이름 입장 (발표 순서는 입구 아이패드 /draw/ 에서 뽑는다) → 진행자가 발표자 이름을 누르면 그 사람 채점표가 바로 열린다
 //   채점은 "전체 발표 종료" 전까지 열려 있다. 놓친 발표는 위쪽 “아직 안 낸 채점”에서 이어서 낸다.
 import { init, safeWrite, onConnection, P, DEMO } from './db.js';
@@ -8,7 +8,7 @@ import { buildRoster, matchRoster, drawState } from './roster.js';
 
 const root = document.getElementById('app');
 const S = { join: null, uid: null, me: null, session: null, presenters: null, draw: {}, online: false, submitting: false, error: null, viewKey: '', manual: null, edit: null, mine: false, mineVals: {} };
-const K = { me: () => `ev35:me:${S.uid}`, sub: () => `ev35:sub:${S.uid}`, draft: pid => `ev35:draft:${S.uid}:${pid}` };
+const K = { me: () => `ev35:me:${S.uid}`, sub: () => `ev35:sub:${S.uid}`, draft: pid => `ev35:draft:${S.uid}:${pid}`, cheer: pid => `ev35:cheer:${S.uid}:${pid}`, sent: pid => `ev35:sent:${S.uid}:${pid}` };
 let be;
 
 const submittedSet = () => new Set(store.get(K.sub(), []));
@@ -50,7 +50,7 @@ function joinView() {
       r.presenterId ? projLine(S.presenters?.[r.presenterId]?.title, 'pj-line') : null,
       h('p', {}, r.presenterId
         ? ['오늘 발표자시군요. ', n ? `발표 순서는 ${n}번이에요.` : '발표 순서는 입구 아이패드에서 뽑아 주세요.']
-        : `${sub(r)} · 참관 평가자`)),
+        : sub(r))),
       busyBtn('네, 입장할게요', 'main', () => enter(r)),
       h('button', { class: 'btn ghost', disabled: J.busy, onclick: () => { S.join = { step: 'unknown', typed: J.typed }; render(true); } }, '아니에요')];
   }
@@ -81,8 +81,8 @@ function joinView() {
   } }, '입장하기');
   name.addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
   return [top(), h('div', { class: 'join' },
-    h('h1', {}, '평가에 ', h('span', { class: 'hl' }, '참여'), '해 주세요'),
-    h('p', {}, '이름만 적으면 됩니다.', h('br'), '발표가 바뀌면 화면이 알아서 넘어가요.'),
+    h('h1', {}, '즐거운 ', h('span', { class: 'hl' }, '상호피드백'), ' 시간'),
+    h('p', {}, '본인의 이름을 적어 주세요.', h('br'), '발표가 바뀔 때마다 화면이 바뀝니다.'),
     name),
     h('div', { class: 'hint' }, '와이파이를 끄고 데이터로 접속해 주세요'),
     btn];
@@ -148,6 +148,35 @@ function mineView() {
     h('button', { class: 'btn sub', onclick: () => { S.mine = false; render(true); } }, '← 돌아가기'))];
 }
 
+// ── 응원 한마디 (멘티미터 open ended 처럼: 몇 번이든 보내면 앞 화면에 카드로 뜬다) ──
+function cheerBox(pid) {
+  const p = S.presenters?.[pid];
+  if (!p || pid === S.me?.selfPresenterId) return null;
+  const ta = h('textarea', { class: 'field ch-in', rows: 2, maxLength: 60, placeholder: '응원 메시지를 적어 주세요', value: store.get(K.cheer(pid), '') });
+  const cnt = h('span', { class: 'ch-n' }, `${ta.value.length} / 60`);
+  const sent = h('span', { class: 'ch-sent' });
+  const paint = () => { const n = store.get(K.sent(pid), 0); sent.textContent = n ? `보낸 응원 ${n}개` : ''; };
+  const btn = h('button', { class: 'btn main ch-send', onclick: () => sendCheer(pid, ta, btn, cnt, paint) }, '보내기');
+  ta.addEventListener('input', () => { store.set(K.cheer(pid), ta.value); cnt.textContent = `${ta.value.length} / 60`; });
+  paint();
+  return h('div', { class: 'card cheer' },
+    h('div', { class: 'ch-q' }, h('b', {}, p.name), ' 님께 응원 한마디'),
+    ta, h('div', { class: 'ch-row' }, cnt, sent), btn);
+}
+async function sendCheer(pid, ta, btn, cnt, paint) {
+  const text = ta.value.replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!text) { ta.focus(); return toast('응원 메시지를 적어 주세요'); }
+  btn.disabled = true; btn.textContent = '보내는 중…';
+  const cid = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}_${String(S.uid).slice(0, 6)}`;
+  const res = await safeWrite(P(`cheers/${pid}/${cid}`), { uid: S.uid, text, at: be.now() });
+  btn.disabled = false; btn.textContent = '보내기';
+  if (res.ok) {
+    ta.value = ''; store.del(K.cheer(pid)); cnt.textContent = '0 / 60';
+    store.set(K.sent(pid), store.get(K.sent(pid), 0) + 1); paint();
+    toast('응원을 보냈어요');
+  } else toast(res.error === 'PERMISSION_DENIED' ? '지금은 응원을 보낼 수 없어요' : netMsg(res.error));
+}
+
 // ── 채점 ──────────────────────────────────────────────────
 function scoreView(pid, p, isCurrent, edit = false) {
   const draft = store.get(K.draft(pid), null) || Object.fromEntries(ITEMS.map(i => [i.key, DEFAULT_SCORE]));
@@ -164,8 +193,6 @@ function scoreView(pid, p, isCurrent, edit = false) {
     return h('div', { class: 'card it' }, h('div', { class: 'h' }, h('b', {}, it.label), em), h('p', {}, it.desc), r,
       h('div', { class: 'ticks' }, ...Array.from({ length: 10 }, (_, i) => h('span', {}, String(i + 1)))));
   });
-  const cmt = h('textarea', { class: 'field', rows: 1, maxLength: 100, placeholder: '응원 한 줄 · 짧은 피드백 (선택)', value: draft.comment || '' });
-  cmt.addEventListener('input', () => { draft.comment = cmt.value; save(); });
   const n = DS().by[pid];
   const curName = S.presenters?.[S.session?.currentPresenterId]?.name;
   const now = curName && S.session?.currentPresenterId !== pid ? ` · 지금은 ${curName} 님 발표 중` : '';
@@ -176,8 +203,9 @@ function scoreView(pid, p, isCurrent, edit = false) {
       h('div', { class: 'name' }, p.name), projLine(p.title, 'title'),
       edit ? h('button', { class: 'linkbtn', style: { padding: '6px 0' }, onclick: closeEdit }, '← 고치지 않고 돌아가기')
         : !isCurrent && h('button', { class: 'linkbtn', style: { padding: '6px 0' }, onclick: () => { S.manual = null; render(true); } }, '← 지금 발표로 돌아가기')),
+    isCurrent && !edit ? cheerBox(pid) : null,
     h('div', { class: 'card total' }, h('span', { style: { color: 'var(--text-dim)', fontSize: '14px' } }, '합계'), totalEl),
-    h('div', { class: 'items' }, items, cmt, h('div', { class: 'hint', style: { margin: '0 4px', textAlign: 'left' } }, '결과발표 때 쓴 사람 이름 없이 화면에 소개될 수 있어요')),
+    h('div', { class: 'items' }, items),
     h('div', { class: 'submitbar' },
       S.error ? h('div', { class: 'hint', style: { color: '#ffb0b0' } }, S.error) : h('div', { class: 'hint' }, edit ? '고친 점수로 바뀝니다 · 전체 발표 종료 전까지 고칠 수 있어요' : '시간 제한 없음 · 낸 뒤에도 발표 종료 전까지 고칠 수 있어요'),
       h('button', { class: 'btn main', disabled: S.submitting, onclick: () => submit(pid, draft, edit) }, S.submitting ? '보내는 중…' : edit ? '고친 점수 저장' : '제출하기'))];
@@ -187,7 +215,7 @@ async function submit(pid, draft, edit = false) {
   if (S.submitting) return;
   S.submitting = true; S.error = null; render(true);
   const val = Object.fromEntries(ITEMS.map(i => [i.key, draft[i.key]]));
-  const c = (draft.comment || '').trim().slice(0, 100);
+  const c = (draft.comment || '').trim().slice(0, 100);   // 예전 방식 코멘트가 있으면 고칠 때도 그대로
   if (c) val.comment = c;
   val.at = be.now();
   const res = await safeWrite(P(`scores/${pid}/${S.uid}`), val);
@@ -233,9 +261,9 @@ function render(force = false) {
   else if (phase === 'live' && S.mine) { key = `mine|${mineList().join(',')}|${Object.keys(S.mineVals).length}`; view = mineView; }
   else if (phase === 'live' && p) {
     if (pid === myPid) { key = `self|${pid}|${pend()}|${mineList().length}`; view = () => msgView('발표 중입니다', ['지금은 내 발표 차례예요.', h('br'), '본인 발표는 채점하지 않습니다.'], undefined, chips(pid)); }
-    else if (p.scored === false) { key = `ex|${pid}|${pend()}|${mineList().length}`; view = () => msgView('발표 중입니다', [`${p.name} 님 발표`, h('br'), '이 발표는 채점하지 않습니다.'], undefined, chips(pid)); }
+    else if (p.scored === false) { key = `ex|${pid}|${pend()}|${mineList().length}`; view = () => msgView('발표 중입니다', [`${p.name} 님 발표`, h('br'), '이 발표는 채점하지 않습니다.'], undefined, [cheerBox(pid), chips(pid)]); }
     else if (sub.has(pid)) { key = `done|${pid}|${pend()}|${mineList().length}`; view = () => msgView('제출 완료', [`${p.name} 님 채점이 저장됐어요.`, h('br'), '다음 발표가 시작되면 자동으로 열려요.'], h('div', { class: 'big-check' }, '✓'),
-      [h('button', { class: 'btn sub fix-now', onclick: () => openEdit(pid) }, '방금 낸 점수 고치기'), chips(pid)]); }
+      [cheerBox(pid), h('button', { class: 'btn sub fix-now', onclick: () => openEdit(pid) }, '방금 낸 점수 고치기'), chips(pid)]); }
     else { key = `score|${pid}|${!!S.manual}|${S.submitting}|${S.error}|${pend()}|${mineList().length}`; view = () => scoreView(pid, p, !S.manual); }
   }
   else {
@@ -300,4 +328,4 @@ async function main() {
   }, fail);
 }
 main();
-document.title = `평가 · ${EVENT.title}`;
+document.title = `즐거운 상호피드백 시간 · ${EVENT.title}`;

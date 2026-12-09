@@ -132,6 +132,30 @@ input[type=range]:disabled{opacity:.5}
 .pulse{width:14px;height:14px;border-radius:50%;background:var(--neon-pink);box-shadow:0 0 0 0 rgba(228,0,127,.6);animation:pulse 1.8s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 18px rgba(228,0,127,0)}100%{box-shadow:0 0 0 0 rgba(228,0,127,0)}}
 .linkbtn{background:none;border:0;color:var(--text-faint);font-size:13px;text-decoration:underline;padding:12px}
+/* 휴대폰 글은 모두 가운데 정렬 */
+.join{text-align:center}
+.join .field{text-align:center}
+.pj-line{padding-left:0;border-left:0}
+.who{text-align:center}
+.who .lab{justify-content:center}
+.who .title{padding-left:0;border-left:0}
+.total{justify-content:center;gap:12px}
+.it{text-align:center}
+.it .h{justify-content:center;gap:12px}
+.it .h em{min-width:0;text-align:center;color:var(--hl)}
+.catch{text-align:center}
+.catch-row{justify-content:center}
+.mine-link{justify-content:center;gap:8px;text-align:center}
+.mine{text-align:center}
+.mrow{text-align:left}
+/* 응원 한마디 — 멘티미터 open ended 처럼 따로 보낸다 */
+body.rater .card.cheer{width:100%;margin:4px 0 12px;padding:14px;display:flex;flex-direction:column;gap:10px;text-align:center;border-color:rgba(255,79,168,.55);background:linear-gradient(160deg,rgba(228,0,127,.2),rgba(14,16,50,.62))}
+.ch-q{font-size:16px;font-weight:700;color:#fff}
+.ch-q b{color:var(--hl)}
+textarea.ch-in{text-align:center;font-size:16px;min-height:64px}
+.ch-row{display:flex;justify-content:center;gap:12px;font-size:12px;color:var(--text-faint);margin-top:-4px}
+.ch-sent{color:var(--ok);font-weight:700}
+.ch-send{min-height:48px}
 
 /* ===== ② 진행자 + 빔 한 화면 ===== */
 body.host{background:#05061a;overflow:hidden}
@@ -243,12 +267,12 @@ table.agg td b{font-size:13.5px}
 .xb-mark .kick{height:3.4cqw}.xb-mark .ttl{height:7.6cqw}
 .corner-mark{position:absolute;left:4.5cqw;top:3.2cqw;gap:.7cqw;z-index:2}
 .corner-mark .kick{height:2.2cqw}.corner-mark .ttl{height:4.8cqw}
-.st-body{position:absolute;left:4.5cqw;right:4.5cqw;top:3.4cqw;bottom:15.4cqw}
+.st-body{position:absolute;left:4.5cqw;right:4.5cqw;top:3.4cqw;bottom:6.6cqw}
 /* 대기: 왼쪽 큰 QR · 오른쪽 로고타입 + 입장 동그라미 */
 .lobby2{display:flex;align-items:center;gap:4.5cqw;height:100%}
 .qrside{flex:none;display:flex;flex-direction:column;align-items:center;gap:1.1cqw}
 .qrcard{background:#fff;border-radius:1.2cqw;padding:1.2cqw;box-shadow:0 1.2cqw 3.6cqw rgba(5,6,30,.55)}
-.qrside .qr{width:30cqw;height:30cqw}
+.qrside .qr{width:33cqw;height:33cqw}
 .qr.fail{display:grid;place-items:center;color:#000;font-size:1.2cqw;word-break:break-all;padding:1cqw}
 .joinside{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1.1cqw}
 /* 메인 타이틀: 배너 글자를 한 줄로, 가운데 */
@@ -273,25 +297,6 @@ table.agg td b{font-size:13.5px}
 @keyframes pop{0%{transform:scale(.55)}60%{transform:scale(1.14)}100%{transform:scale(1)}}
 .cgrid.many{gap:.9cqw 1cqw}.cgrid.many .cc{width:5.4cqw}.cgrid.many .cc .nm{font-size:1.55cqw}.cgrid.many .cc.long .nm{font-size:1.2cqw}
 .cgrid.lots .cc{width:4.6cqw}.cgrid.lots .cc .nm{font-size:1.3cqw}
-/* 발표 순서판 */
-.rail-h{position:absolute;left:4.5cqw;bottom:13.9cqw;display:flex;align-items:center;gap:.7cqw;font-size:1.25cqw;color:#fff;font-weight:800;letter-spacing:.03em}
-.rail-h::before{content:"";width:1.6cqw;height:.26cqw;background:var(--neon-pink)}
-.rail-h span{color:var(--muted);font-weight:600}
-.rail{position:absolute;left:4.5cqw;right:4.5cqw;bottom:5.6cqw;height:7.8cqw;display:flex;justify-content:space-between;align-items:flex-start;gap:.3cqw;
-  background:rgba(10,12,40,.5);border:1px solid rgba(255,255,255,.12);border-radius:1.2cqw;padding:.9cqw 1cqw 0}
-.slot{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:.35cqw;flex:1;min-width:0;transition:transform .35s,opacity .35s}
-.rail.click .slot{cursor:pointer}
-.slot .sb{display:grid;place-items:center;width:4.2cqw;height:4.2cqw}
-.slot .sb .ball{font-size:4.2cqw}
-.slot .sb i{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;border:.16cqw dashed rgba(255,255,255,.32);color:rgba(255,255,255,.5);font-style:normal;font-family:var(--display);font-weight:700;font-size:1.6cqw}
-.slot .sn{font-size:1.2cqw;font-weight:800;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.5cqw}
-.slot.done{opacity:.38}
-.slot.now{transform:translateY(-.5cqw) scale(1.14)}
-.slot.now .sb .ball{box-shadow:0 0 0 .22cqw #fff,0 0 2cqw rgba(228,0,127,.85)}
-.rail.click .slot:hover .sb{filter:brightness(1.2)}
-.rail.click .slot.empty:hover .sb i{border-color:#fff;color:#fff}
-.slot.pop .sb{animation:pop .75s cubic-bezier(.3,1.6,.5,1)}
-/* 누가 번호를 뽑으면 잠깐 크게 */
 .flash{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%) scale(.7);display:flex;align-items:center;gap:2.4cqw;padding:2.2cqw 3.6cqw;border-radius:1.6cqw;
   background:rgba(14,16,48,.94);border:1px solid rgba(255,255,255,.16);box-shadow:0 2cqw 6cqw rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .35s,transform .45s cubic-bezier(.2,1.5,.4,1);z-index:5}
 .flash.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
@@ -308,6 +313,22 @@ table.agg td b{font-size:13.5px}
 .lv-title{margin-top:1.4cqw;font-size:2.4cqw;font-weight:700;color:#fff;border-left:.35cqw solid var(--neon-pink);padding-left:1.2cqw;line-height:1.3}
 .lv-note{display:flex;align-items:center;gap:.8cqw;margin-top:2cqw;font-size:1.5cqw;color:var(--muted)}
 .lv-note .pulse{width:1cqw;height:1cqw}
+/* 발표 중: 발표자 + 응원 한마디 벽 (멘티미터 open ended) */
+.live3{height:100%;display:flex;flex-direction:column;align-items:center;padding-top:.6cqw}
+.lv-head{display:flex;flex-direction:column;align-items:center;text-align:center}
+.live3 .lv-top{font-size:1.8cqw}.live3 .lv-top .ball{font-size:3.6cqw}
+.live3 .lv-name{font-size:6.2cqw;margin-top:.5cqw}
+.live3 .lv-title{font-size:2cqw;margin-top:.7cqw;border-left:0;padding-left:0}
+.live3 .lv-note{margin-top:.8cqw}
+.wall{flex:1;min-height:0;width:100%;margin-top:2cqw;display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:center;gap:1.1cqw;overflow:hidden;padding:.4cqw}
+.ck{--c:#7B34AE;max-width:28cqw;padding:1.1cqw 1.7cqw;border-radius:1.2cqw;font-size:1.8cqw;font-weight:700;line-height:1.4;color:#fff;background:var(--c);
+  box-shadow:0 .5cqw 1.6cqw rgba(5,4,30,.35);word-break:keep-all;overflow-wrap:anywhere;text-align:center}
+.ck.k0{--c:#5B2E9E}.ck.k1{--c:#7B34AE}.ck.k2{--c:#A23BB0}.ck.k3{--c:#C9349A}.ck.k4{--c:#E4007F}.ck.k5{--c:#E8414A}.ck.k6{--c:#EE7F45}
+.ck.new{animation:ckin .75s cubic-bezier(.3,1.5,.5,1)}
+@keyframes ckin{0%{transform:scale(.3);opacity:0}100%{transform:none;opacity:1}}
+.wall[data-n=few] .ck{font-size:2.5cqw;max-width:38cqw;padding:1.5cqw 2.4cqw}
+.wall[data-n=many] .ck{font-size:1.55cqw;padding:.9cqw 1.4cqw}
+.wall-empty{align-self:center;margin-top:3cqw;padding:1.8cqw 3.2cqw;border:.18cqw dashed rgba(255,255,255,.35);border-radius:1.4cqw;font-size:2cqw;color:var(--muted);font-weight:700}
 
 /* ③ 빔 — 시상 슬라이드 */
 .cover-title{font-size:11cqw;font-weight:900;margin-top:2cqw;line-height:1.1}
@@ -390,3 +411,9 @@ table.agg td b{font-size:13.5px}
 .cw-h small{color:var(--text-faint)}.cw-h span{margin-left:auto;font-size:12px;color:var(--text-faint)}
 .cl{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.45;padding:5px 2px;cursor:pointer}
 .cl input{margin-top:3px;width:17px;height:17px;accent-color:#E4007F;flex:none}
+/* 운영 패널: 응원 한마디 살펴보기 */
+.cheer-mod{padding:10px 12px;margin-top:10px}
+.cm-list{max-height:230px;overflow:auto;display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.cm-row{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.45;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04)}
+.cm-row span{flex:1;min-width:0;overflow-wrap:anywhere}
+.cm-row .lnk{flex:none}

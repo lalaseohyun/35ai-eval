@@ -1,21 +1,21 @@
 // host.js — ② 진행자 + 빔 한 화면. 노트북을 빔에 연결하고 이 화면을 띄운다.
-//   무대(16:9)가 화면 전체. 아래 발표 순서판의 이름을 누르면 그 발표가 시작되고 모든 휴대폰에 채점표가 열린다.
-//   마우스를 움직이면 오른쪽 아래 조작 막대가 나오고 2.5초 뒤 숨는다. 제출 현황·집계·시상은 [운영] 패널에서.
+//   무대(16:9)가 화면 전체. [운영] 패널의 발표 순서에서 이름을 누르거나 → 키를 누르면 그 발표가 시작되고 모든 휴대폰에 채점표가 열린다.
+//   오른쪽 아래 버튼: 메인 / QR / 운영 / 결과발표. 운영 패널이 열려 있을 때 무대를 누르면 닫힌다.
 //   ?view 를 붙이면 조작 없는 보기 전용 (다른 모니터용)
 import { init, safeWrite, onConnection, P, DEMO, withDemo } from './db.js';
 import { SEED_PRESENTERS, AWARDS, REVEAL_ORDER, ITEMS, EVENT } from './config.js';
 import { aggregate, pickWinners, fmt } from './score.js';
 import { h, mount, ball } from './ui.js';
 import { buildRoster, circles, drawState } from './roster.js';
-import { createStage, qrBox } from './stage.js';
+import { createStage } from './stage.js';
 import { claimSlot, releaseSlot } from './draw.js';
 
 const VIEW = new URLSearchParams(location.search).has('view');
 const app = document.getElementById('app');
 const stageRoot = h('div', { class: 'stage-root' }), uiRoot = h('div', { class: 'ui-root' });
 const S = {
-  online: false, session: {}, presenters: {}, raters: {}, scores: {}, presence: {}, draw: null,
-  panel: false, qr: false, picker: null, showAgg: false, awards: null, overrides: {}, editing: false, cmtSel: {}, cmtOpen: false
+  online: false, session: {}, presenters: {}, raters: {}, scores: {}, presence: {}, draw: null, cheers: {},
+  panel: false, showAgg: false, awards: null, overrides: {}, editing: false, cmtSel: {}, cmtOpen: false
 };
 let be, stage;
 
@@ -28,6 +28,13 @@ const subCount = pid => Object.keys(S.scores?.[pid] || {}).length;
 // 제출 기대 인원 = 입장한 사람 중 그 발표의 발표자 본인을 뺀 수 (휴대폰이 잠겨 잠시 끊겨도 포함)
 const expectedFor = pid => Object.values(S.raters || {}).filter(r => r?.name && r.selfPresenterId !== pid).length;
 // 집계·시상은 뽑은 발표 순서를 순서로 쓴다 (같은 상 안 공개 순서 · 동점 기본 순서)
+// 응원 한마디 (멘티미터 open ended): 들어온 순서대로 [id, {uid,text,at}]
+const cheerList = pid => Object.entries(S.cheers?.[pid] || {}).filter(([, c]) => c?.text).sort((a, b) => (a[1].at || 0) - (b[1].at || 0) || (a[0] < b[0] ? -1 : 1));
+// 지금 빔에 보이는 것: title | qr | live | result  (session.screen 이 있으면 그게 먼저)
+const beam = () => {
+  const sc = S.session?.screen, ph = phaseOf();
+  return sc === 'title' || (!sc && ph === 'title') ? 'title' : sc === 'qr' || (!sc && ph === 'waiting') ? 'qr' : ph === 'result' ? 'result' : 'live';
+};
 const presOrdered = () => { const by = DS().by; return Object.fromEntries(Object.entries(S.presenters || {}).map(([pid, p]) => [pid, { ...p, order: by[pid] ?? 100 + (p.order ?? 0) }])); };
 
 function toast(msg) {
@@ -48,7 +55,7 @@ async function startPresenter(pid) {
   if (pid === cur() && phaseOf() === 'live') return;
   if (phaseOf() === 'closed' && !confirm('전체 발표를 종료한 뒤입니다. 발표를 다시 열까요?')) return;
   if (phaseOf() === 'result') return toast('시상 중에는 발표를 바꿀 수 없습니다. 운영 패널에서 시상 모드를 끄세요.');
-  await setSession({ phase: 'live', currentPresenterId: pid, [`opened/${pid}`]: true });
+  await setSession({ phase: 'live', currentPresenterId: pid, [`opened/${pid}`]: true, screen: null });
 }
 function stepPresenter(d) {
   const order = DS().order;
@@ -61,12 +68,29 @@ function stepPresenter(d) {
 async function endAll() {
   const left = DS().order.filter(pid => !opened(pid)).map(pid => S.presenters[pid].name);
   if (!confirm(`전체 발표를 종료할까요?\n휴대폰 채점이 모두 닫히고 “수고하셨습니다”가 뜹니다.${left.length ? `\n\n아직 시작하지 않은 발표: ${left.join(', ')}` : ''}`)) return;
-  setSession({ phase: 'closed' });
+  setSession({ phase: 'closed', screen: null });
 }
-const reopen = () => setSession({ phase: 'live' });
-const toWaiting = () => { if (phaseOf() === 'title' || confirm('입장 화면(QR)으로 돌릴까요?\n그동안은 휴대폰 채점이 닫힙니다. 점수는 그대로입니다.')) setSession({ phase: 'waiting', currentPresenterId: null }); };
+const reopen = () => setSession({ phase: 'live', screen: null });
+const toWaiting = () => setSession({ phase: 'waiting', currentPresenterId: null, screen: null });
 // 입장 전 첫 화면: 타이틀만 (QR·입장자 없음). 휴대폰 입장은 이때도 된다.
-const toTitle = () => setSession({ phase: 'title', currentPresenterId: null });
+const toTitle = () => setSession({ phase: 'title', currentPresenterId: null, screen: null });
+// [메인] [QR]: 발표 전에는 그 단계로 가고, 발표·시상 중에는 진행 상태는 그대로 두고 빔에만 잠깐 띄운다 (한 번 더 누르면 원래 화면)
+function showMain() {
+  const ph = phaseOf();
+  if (ph === 'title' || ph === 'waiting') return toTitle();
+  setSession({ screen: S.session?.screen === 'title' ? null : 'title' });
+}
+function showQR() {
+  const ph = phaseOf();
+  if (ph === 'title' || ph === 'waiting') return toWaiting();
+  setSession({ screen: S.session?.screen === 'qr' ? null : 'qr' });
+}
+// [결과발표]: 시상 중이면 시상 화면으로 돌아오고, 아니면 수상자를 산출해 바로 시상을 시작한다
+function goResult() {
+  if (phaseOf() === 'result') { if (S.session?.screen) setSession({ screen: null }); return; }
+  publishResult(true);
+}
+const hideCheer = (pid, id) => write(`cheers/${pid}/${id}`, null);
 
 // ── 발표 순서 (입구 아이패드 /draw/ 에서 뽑는다. 여기서는 빠진 사람만 대신 처리) ──
 async function drawFor(pid, n = null) {
@@ -99,6 +123,7 @@ const defaultPick = cs => [...cs.filter(c => c.length >= 6), ...cs.filter(c => c
 const MAX_CMT = 4;
 function computeAwards() {
   const rows = aggregate(presOrdered(), S.scores, S.raters);
+  for (const r of rows) r.comments = [...new Set([...cheerList(r.pid).map(([, c]) => c.text.trim()), ...r.comments])].filter(Boolean);
   S.awards = { rows, picks: pickWinners(rows, S.overrides) };
   for (const a of S.awards.picks) for (const w of a.winners) {
     if (!S.cmtSel[w.pid]) S.cmtSel[w.pid] = defaultPick(w.comments);
@@ -121,15 +146,17 @@ function buildSlides() {
   slides.push({ kind: 'finale', groups: [...REVEAL_ORDER].reverse().map(k => ({ label: AWARDS.find(x => x.key === k).label, names: winnersOf(byKey[k]).map(w => w.name) })) });
   return slides;
 }
-async function publishResult() {
+async function publishResult(fromDock = false) {
+  const ph = phaseOf();
+  if (fromDock && !confirm(`결과발표를 시작할까요?${ph === 'live' ? '\n휴대폰 채점과 응원이 모두 닫힙니다.' : ''}\n\n수상자는 지금 점수로 정해지고, 응원은 수상자마다 3개까지 이름 없이 나갑니다.\n(바꾸려면 [운영] → 집계·시상에서 고른 뒤 다시 게시)`)) return;
   computeAwards();
   const ties = S.awards.picks.filter(p => p.tie && !p.overridden);
   if (ties.length && !confirm(`동점이 정리되지 않은 상이 있습니다: ${ties.map(t => t.label).join(', ')}\n지금 순서(발표 순서)대로 게시할까요?`)) return;
   const slides = buildSlides();
-  const again = phaseOf() === 'result';
-  if (!confirm(`${again ? '수정한 내용으로 다시 게시할까요?' : '화면을 시상 모드로 바꿀까요?'}\n\n${slides.length}장 · 점수는 나가지 않습니다.\n응원·피드백은 고른 것만 이름 없이 나갑니다.`)) return;
+  const again = ph === 'result';
+  if (!fromDock && !confirm(`${again ? '수정한 내용으로 다시 게시할까요?' : '화면을 시상 모드로 바꿀까요?'}\n\n${slides.length}장 · 점수는 나가지 않습니다.\n응원·피드백은 고른 것만 이름 없이 나갑니다.`)) return;
   const step = again ? Math.min(S.session?.resultStep || 0, slides.length - 1) : 0;
-  if (await setSession({ phase: 'result', reveal: slides, resultStep: step })) { S.cmtOpen = false; S.panel = false; render(); toast('시상 시작. → · PageDown · Space 로 한 장씩 넘기세요.'); }
+  if (await setSession({ phase: 'result', reveal: slides, resultStep: step, screen: null })) { S.cmtOpen = false; S.panel = false; render(); toast('시상 시작. → · PageDown · Space 로 한 장씩 넘기세요.'); }
 }
 const slideName = sl => !sl ? '' : sl.kind === 'cover' ? '표지 · 시상' : sl.kind === 'award' ? `${sl.label} 소개` : sl.kind === 'winner' ? `${sl.label} · ${sl.name}` : '마무리 · 축하합니다';
 const gotoStep = n => {
@@ -151,6 +178,9 @@ function downloadCSV() {
     }
   }
   lines.push('');
+  lines.push(['구분', '발표 순서', '발표자', '응원 한마디'].map(esc).join(','));
+  for (const [pid, p] of Object.entries(pres).sort((a, b) => a[1].order - b[1].order)) for (const [, c] of cheerList(pid)) lines.push(['응원', by[pid] ?? '', p.name, c.text].map(esc).join(','));
+  lines.push('');
   lines.push(['구분', '발표 순서', '발표자', '제목', '평가자 수', ...ITEMS.map(i => `${i.label} 평균`), '종합(40)', '창의구현상 점수', '가치발견상 점수'].map(esc).join(','));
   for (const r of rows) lines.push(['집계', by[r.pid] ?? '', r.name, r.title, r.n, ...ITEMS.map(i => fmt(r.avg[i.key], 3)), fmt(r.total, 3), fmt(r.creativityScore, 3), fmt(r.valueScore, 3)].map(esc).join(','));
   const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -166,6 +196,7 @@ async function resetAll() {
   for (const [pid, m] of Object.entries(S.scores || {})) for (const uid of Object.keys(m || {})) patch[`scores/${pid}/${uid}`] = null;
   for (const uid of Object.keys(S.raters || {})) patch[`raters/${uid}`] = null;
   for (const uid of Object.keys(S.presence || {})) patch[`presence/${uid}`] = null;
+  for (const [pid, m] of Object.entries(S.cheers || {})) for (const id of Object.keys(m || {})) patch[`cheers/${pid}/${id}`] = null;
   for (let n = 1; n <= DS().N; n++) patch[`draw/slots/${n}`] = null;
   for (const pid of Object.keys(S.presenters || {})) { patch[`draw/by/${pid}`] = null; patch[`draw/at/${pid}`] = null; }
   const res = await safeWrite(P(''), patch, { mode: 'update', verify: false });
@@ -176,40 +207,16 @@ async function resetAll() {
 
 // ── 조작 막대 (늘 보인다) ─────────────────────────────────
 const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
-const togglePanel = () => { S.panel = !S.panel; S.picker = null; render(); };
+const togglePanel = () => { S.panel = !S.panel; render(); };
 
 function dock() {
-  const ph = phaseOf(), pid = cur(), p = pid && S.presenters[pid], st = DS();
-  const items = [];
-  if (ph === 'title') items.push(h('span', { class: 'dk-info' }, '타이틀 화면'), h('button', { class: 'dk wide', title: '입장 화면 (→)', onclick: toWaiting }, 'QR 입장 화면 ▶'));
-  if (ph === 'waiting') items.push(h('button', { class: 'dk wide', title: '타이틀 화면 (←)', onclick: toTitle }, '◀ 타이틀'), h('span', { class: 'dk-info' }, `추첨 ${st.N - st.free.length}/${st.N}`), h('span', { class: 'dk-hint' }, '순서판 이름을 누르면 발표 시작'));
-  if (ph === 'live' && p) {
-    items.push(h('button', { class: 'dk', title: '이전 발표 (←)', onclick: () => stepPresenter(-1) }, '◀'));
-    items.push(h('span', { class: 'dk-info' }, p.scored === false ? `${p.name} · 평가 제외` : `${p.name} · 제출 ${subCount(pid)}/${expectedFor(pid)}`));
-    items.push(h('button', { class: 'dk', title: '다음 발표 (→)', onclick: () => stepPresenter(1) }, '▶'));
-    items.push(h('button', { class: `dk${S.qr ? ' on' : ''}`, title: '입장 QR 크게 (Q)', onclick: () => { S.qr = !S.qr; render(); } }, 'QR'));
-  }
-  if (ph === 'closed') items.push(h('span', { class: 'dk-info' }, '발표 종료 · [운영]에서 수상자 산출'));
-  if (ph === 'result') {
-    const n = (S.session.reveal || []).length, i = S.session.resultStep || 0;
-    items.push(h('button', { class: 'dk', onclick: () => stepResult(-1) }, '◀'), h('span', { class: 'dk-info' }, `${i + 1} / ${n}`), h('button', { class: 'dk', onclick: () => stepResult(1) }, '▶'));
-  }
-  items.push(h('button', { class: `dk main${S.panel ? ' on' : ''}`, title: '운영 패널 (O)', onclick: togglePanel }, '운영'));
-  items.push(h('button', { class: 'dk', title: '전체화면 (F)', onclick: fullscreen }, '⛶'));
-  items.push(h('span', { class: `dk-conn${S.online ? ' on' : ''}`, title: S.online ? '연결됨' : '연결 끊김' }));
-  return h('div', { class: 'dock' }, items);
-}
-
-// 빈 번호 자리를 누르면: 그 번호에 넣을 사람 고르기
-function pickerView() {
-  const { n, x, y } = S.picker, rest = DS().undrawn;
-  const close = () => { S.picker = null; render(); };
-  return h('div', { class: 'picker-back', onclick: e => { if (e.target === e.currentTarget) close(); } },
-    h('div', { class: 'card picker', style: { left: `${Math.min(x, innerWidth - 300)}px`, top: `${Math.max(10, y - 20)}px` } },
-      h('b', {}, `${n}번 자리에 넣을 사람`),
-      rest.length ? h('div', { class: 'pk-list' }, rest.map(pid => h('button', { class: 'btn sub', onclick: async () => { close(); await drawFor(pid, n); } }, S.presenters[pid].name)))
-        : h('div', { class: 'note' }, '모두 번호를 뽑았습니다'),
-      h('button', { class: 'btn ghost', onclick: close }, '닫기')));
+  const b = beam();
+  return h('div', { class: 'dock' },
+    h('button', { class: `dk${b === 'title' ? ' on' : ''}`, title: '메인 타이틀 화면 (M)', onclick: showMain }, '메인'),
+    h('button', { class: `dk${b === 'qr' ? ' on' : ''}`, title: '입장 QR 화면 (Q)', onclick: showQR }, 'QR'),
+    h('button', { class: `dk${S.panel ? ' on' : ''}`, title: '운영 패널 (O)', onclick: togglePanel }, '운영'),
+    h('button', { class: `dk${b === 'result' ? ' on' : ''}`, title: '결과발표', onclick: goResult }, '결과발표'),
+    h('span', { class: `dk-conn${S.online ? ' on' : ''}`, title: S.online ? '연결됨' : '연결 끊김' }));
 }
 
 // ── 운영 패널 ─────────────────────────────────────────────
@@ -230,8 +237,9 @@ function panelView() {
         h('button', { class: 'btn sub', onclick: downloadCSV }, 'CSV 내려받기'),
         h('a', { class: 'btn ghost', href: withDemo('../draw/'), target: '_blank' }, '추첨 화면 ↗'),
         h('a', { class: 'btn ghost', href: withDemo('./?view'), target: '_blank' }, '보기 전용 창 ↗'),
+        h('button', { class: 'btn ghost', onclick: fullscreen }, '전체화면 (F)'),
         h('button', { class: 'btn danger', onclick: resetAll }, '전체 초기화'))),
-    h('div', { class: 'note', style: { marginTop: '8px' } }, '키: → 다음 (타이틀 → QR 입장 → 1번 발표 → …) · ← 이전 · O 패널 · Q 입장 QR · F 전체화면'));
+    h('div', { class: 'note', style: { marginTop: '8px' } }, '키: → 다음 (타이틀 → QR 입장 → 1번 발표 → …) · ← 이전 · M 메인 · Q 입장 QR · O 운영 · F 전체화면 · 무대를 누르면 운영 닫힘'));
 }
 
 function progressSection() {
@@ -244,17 +252,25 @@ function progressSection() {
       h('div', {}, h('span', { class: 'k' }, `${p.name} 제출`), h('b', {}, String(n)), h('small', {}, ` / ${exp}명`)),
       h('div', { class: 'prog' }, h('i', { style: { width: `${exp ? Math.min(100, n / exp * 100) : 0}%` } }))));
   } else if (ph === 'live' && p) nodes.push(h('div', { class: 'note' }, `${p.name} 님 — 평가 제외 발표 (휴대폰에는 “채점하지 않습니다”)`));
-  else if (ph === 'title') nodes.push(h('div', { class: 'note' }, '지금 빔에는 타이틀만 보입니다. 휴대폰 입장은 지금도 됩니다. 입장을 받을 때 “QR 입장 화면”을 누르세요 (→ 키).'));
-  else if (ph === 'waiting') nodes.push(h('div', { class: 'note' }, '아래 발표 순서판(무대)에서 첫 발표자 이름을 누르면 시작합니다 (→ 키는 1번부터). 채점 열기·마감 버튼은 없습니다.'));
+  else if (ph === 'title') nodes.push(h('div', { class: 'note' }, '지금 빔에는 타이틀만 보입니다. 휴대폰 입장은 지금도 됩니다. 입장을 받을 때 오른쪽 아래 [QR]을 누르세요 (→ 키).'));
+  else if (ph === 'waiting') nodes.push(h('div', { class: 'note' }, '아래 “발표 순서”에서 첫 발표자 이름을 누르면 시작합니다 (→ 키는 1번부터). 채점 열기·마감 버튼은 없습니다.'));
   else if (ph === 'closed') nodes.push(h('div', { class: 'note' }, '모든 채점이 닫혔습니다. 아래 “수상자 산출” → 동점 정리 → “응원·피드백 고르기” → “시상 시작”.'));
   nodes.push(board(scoring));
+  if (ph === 'live' && p) nodes.push(cheerMod(pid));
   nodes.push(h('div', { class: 'row-btns' },
     ph === 'live' && h('button', { class: 'btn main', onclick: endAll }, '전체 발표 종료'),
-    ph === 'closed' && h('button', { class: 'btn sub', onclick: reopen }, '발표 다시 열기'),
-    ph === 'title' && h('button', { class: 'btn main', onclick: toWaiting }, 'QR 입장 화면 열기'),
-    ph === 'waiting' && h('button', { class: 'btn ghost', onclick: toTitle }, '타이틀 화면으로'),
-    !['title', 'waiting'].includes(ph) && h('button', { class: 'btn ghost', onclick: toWaiting }, '입장 화면으로')));
+    ph === 'closed' && h('button', { class: 'btn sub', onclick: reopen }, '발표 다시 열기')));
   return h('div', { class: 'pn-sec' }, nodes);
+}
+
+// 지금 발표자에게 들어온 응원 한마디 — 빔에 뜨면 안 될 것은 숨긴다
+function cheerMod(pid) {
+  const cs = cheerList(pid).reverse();
+  return h('div', { class: 'card cheer-mod' },
+    h('div', { class: 'board-h' }, h('b', {}, `응원 한마디 · ${cs.length}개`), h('span', {}, '빔에는 최근 12개')),
+    cs.length ? h('div', { class: 'cm-list' }, cs.slice(0, 40).map(([id, c]) => h('div', { class: 'cm-row' }, h('span', {}, c.text),
+      h('button', { class: 'lnk', onclick: () => { if (confirm(`이 응원을 지울까요?\n“${c.text}”`)) hideCheer(pid, id); } }, '숨기기'))))
+      : h('div', { class: 'note' }, '아직 없습니다'));
 }
 
 // 김제 퀴즈의 존 제출 현황 동그라미를 사람 단위로
@@ -424,9 +440,7 @@ function render() {
   const pn = uiRoot.querySelector('.panel')?.scrollTop, cy = uiRoot.querySelector('.cmtdlg')?.scrollTop;
   const nodes = [dock()];
   document.body.classList.toggle('pn-open', !!S.panel);
-  if (S.qr && phaseOf() !== 'waiting') nodes.push(h('div', { class: 'qr-over', onclick: () => { S.qr = false; render(); } }, qrBox(EVENT.joinUrl), h('div', { class: 'qr-url' }, EVENT.joinLabel)));
   if (S.panel) nodes.push(panelView());
-  if (S.picker) nodes.push(pickerView());
   // 편집 창은 한 번 만들어 재사용한다 (실시간 갱신으로 다시 그려도 입력 중인 내용이 지워지지 않게)
   if (S.editing) nodes.push(S.editNode ||= editDialog()); else S.editNode = null;
   if (S.cmtOpen && S.awards) nodes.push(cmtDialog());
@@ -446,8 +460,9 @@ function onKey(e) {
   const k = e.key, ph = phaseOf();
   if (k === 'f' || k === 'F') return fullscreen();
   if (k === 'o' || k === 'O' || k === 'ㅐ') return togglePanel();
-  if (k === 'q' || k === 'Q' || k === 'ㅂ') { S.qr = !S.qr; return render(); }
-  if (k === 'Escape') { S.panel = false; S.picker = null; S.qr = false; return render(); }
+  if (k === 'q' || k === 'Q' || k === 'ㅂ') return showQR();
+  if (k === 'm' || k === 'M' || k === 'ㅡ') return showMain();
+  if (k === 'Escape') { if (S.panel) { S.panel = false; return render(); } if (S.session?.screen) setSession({ screen: null }); return; }
   if (ph === 'result') {
     if (['ArrowRight', 'PageDown', ' '].includes(k)) { e.preventDefault(); stepResult(1); }
     if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); stepResult(-1); }
@@ -466,12 +481,9 @@ function onKey(e) {
 async function main() {
   app.replaceChildren(stageRoot, uiRoot);
   if (VIEW) document.body.classList.add('view');
-  stage = createStage(stageRoot, {
-    onSlot: VIEW ? null : (slot, e) => {
-      if (slot.pid) return startPresenter(slot.pid);
-      S.picker = { n: slot.n, x: e.clientX, y: e.clientY }; render();
-    }
-  });
+  stage = createStage(stageRoot);
+  // 운영 패널이 열려 있을 때 왼쪽 무대 아무 데나 누르면 닫힌다
+  if (!VIEW) stageRoot.addEventListener('click', () => { if (S.panel) { S.panel = false; render(); } });
   stage.update(S);
   try { be = await init(); await be.signIn(); }
   catch (e) { return mount(uiRoot, h('div', { class: 'overlay' }, h('div', { class: 'card dialog' }, h('h2', {}, '연결 실패'), h('p', {}, String(e?.code || e?.message || e))))); }
@@ -484,6 +496,7 @@ async function main() {
   be.watch(P('presenters'), v => { S.presenters = v || {}; schedule(); });
   be.watch(P('draw'), v => { S.draw = v || {}; schedule(); });
   be.watch(P('raters'), v => { S.raters = v || {}; schedule(); }, () => {});
+  be.watch(P('cheers'), v => { S.cheers = v || {}; if (S.awards) computeAwards(); schedule(); }, () => {});
   if (!VIEW) {
     be.watch(P('scores'), v => { S.scores = v || {}; if (S.awards) computeAwards(); schedule(); });
     be.watch(P('presence'), v => { S.presence = v || {}; schedule(); });

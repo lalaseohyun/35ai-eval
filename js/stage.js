@@ -1,7 +1,8 @@
 // stage.js — 빔 무대 (16:9). 진행자 화면 바로 위에 깔린다. 모양은 X배너(261201_AI교육과정성과공유회_x배너) 그대로
-//   대기: 왼쪽 큰 QR · 오른쪽 입장한 사람 동그라미 · 아래 발표 순서판(추첨되는 대로 공이 찬다)
-//   발표: 지금 발표자 크게 · 아래 발표 순서판 (진행자는 순서판 이름을 눌러 발표를 바꾼다)
+//   대기: 왼쪽 큰 QR · 오른쪽 입장한 사람 동그라미 (발표 순서는 이름 옆 번호 공)
+//   발표: 지금 발표자 + 응원 한마디 카드 벽 (멘티미터 open ended 처럼 들어오는 대로 뜬다)
 //   시상: 상 소개 → 수상자 한 명씩 + 응원·피드백
+//   session.screen = 'title' | 'qr' 이면 진행 상태와 상관없이 그 화면을 잠깐 띄운다 (운영 중 메인·QR 보기)
 import { EVENT, REVEAL_ORDER } from './config.js';
 import { h, mount, laurel, ball, xbMark, xbBand, projLine } from './ui.js';
 import { buildRoster, circles, drawState } from './roster.js';
@@ -19,37 +20,11 @@ export function qrBox(url) {
   return h('div', { class: 'qrside' }, h('div', { class: 'qrcard' }, code));
 }
 
-export function createStage(root, { onSlot = null } = {}) {
-  let mode = '', B = null, ready = false, slideKey = '';
+const WALL_MAX = 12;
+const hue = id => { let x = 0; for (const ch of String(id)) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return x % 7; };
 
-  // ── 발표 순서판 ─────────────────────────────────────────
-  function updateRail(S, st) {
-    const R = B.rail, cur = S.session?.currentPresenterId, opened = S.session?.opened || {};
-    if (R.n !== st.slots.length) { R.box.replaceChildren(); R.map = new Map(); R.n = st.slots.length; }
-    for (const s of st.slots) {
-      let el = R.map.get(s.n);
-      if (!el) {
-        el = h(onSlot ? 'button' : 'div', { class: 'slot' }, h('span', { class: 'sb' }), h('span', { class: 'sn' }));
-        if (onSlot) el.addEventListener('click', e => onSlot(el._slot, e));
-        R.box.append(el); R.map.set(s.n, el);
-      }
-      el._slot = s;
-      const p = s.pid && S.presenters?.[s.pid];
-      const was = el.dataset.pid;   // 새로 만든 자리는 undefined
-      if (was !== (s.pid || '')) {
-        el.dataset.pid = s.pid || '';
-        el.querySelector('.sb').replaceChildren(s.pid ? ball(s.n) : h('i', {}, String(s.n)));
-        if (s.pid && was === '' && ready) pop(el);
-      }
-      el.querySelector('.sn').textContent = p ? p.name : '';
-      el.classList.toggle('empty', !s.pid);
-      el.classList.toggle('now', !!s.pid && s.pid === cur);
-      el.classList.toggle('done', !!s.pid && s.pid !== cur && !!opened[s.pid]);
-      el.classList.toggle('ex', p?.scored === false);
-    }
-    const drawn = st.N - st.free.length;
-    R.head.replaceChildren('발표 순서', h('span', {}, drawn < st.N ? ` · 추첨 ${drawn} / ${st.N}` : ''));
-  }
+export function createStage(root) {
+  let mode = '', B = null, ready = false, slideKey = '';
 
   // ── 대기: QR + 입장 동그라미 ────────────────────────────
   function lobbyBody() {
@@ -97,25 +72,45 @@ export function createStage(root, { onSlot = null } = {}) {
     clearTimeout(flashT); flashT = setTimeout(() => B.flash.classList.remove('show'), 2600);
   }
 
-  // ── 발표 중 ─────────────────────────────────────────────
+  // ── 발표 중: 발표자 + 응원 한마디 벽 ────────────────────
   function liveBody(S, st) {
     const pid = S.session.currentPresenterId, p = S.presenters?.[pid] || {}, n = st.by[pid];
-    const ex = p.scored === false;
-    return h('div', { class: 'live2' },
-      h('div', { class: 'lv-top reveal' }, n ? ball(n) : null, h('span', {}, n ? '번째 발표' : '발표')),
-      h('div', { class: 'lv-name reveal' }, p.name || ''),
-      projLine(p.title, 'lv-title reveal'),
-      h('div', { class: 'lv-note reveal' }, ex ? '평가 없이 함께 듣는 발표입니다' : [h('i', { class: 'pulse' }), '휴대폰에 채점표가 열렸습니다']));
+    const wall = h('div', { class: 'wall' });
+    B.wall = { box: wall, map: new Map(), pid, seeded: false, empty: h('div', { class: 'wall-empty' }, '휴대폰으로 응원 한마디를 보내 주세요') };
+    return h('div', { class: 'live3' },
+      h('div', { class: 'lv-head' },
+        h('div', { class: 'lv-top reveal' }, n ? ball(n) : null, h('span', {}, n ? '번째 발표' : '발표')),
+        h('div', { class: 'lv-name reveal' }, p.name || ''),
+        projLine(p.title, 'lv-title reveal'),
+        p.scored === false ? h('div', { class: 'lv-note reveal' }, '평가 없이 함께 듣는 발표입니다') : null),
+      wall);
+  }
+  function updateWall(S) {
+    const W = B.wall;
+    if (!W) return;
+    const list = Object.entries(S.cheers?.[W.pid] || {})
+      .filter(([, c]) => c?.text)
+      .sort((a, b) => (a[1].at || 0) - (b[1].at || 0) || (a[0] < b[0] ? -1 : 1));
+    const show = list.slice(-WALL_MAX).reverse();   // 새 응원이 맨 앞
+    const keep = new Set(show.map(([id]) => id));
+    for (const [id, el] of W.map) if (!keep.has(id)) { el.remove(); W.map.delete(id); }
+    show.forEach(([id, c], i) => {
+      let el = W.map.get(id);
+      if (!el) { el = h('div', { class: `ck k${hue(id)}` }, c.text); W.map.set(id, el); if (W.seeded) el.classList.add('new'); }
+      if (W.box.children[i] !== el) W.box.insertBefore(el, W.box.children[i] || null);
+    });
+    if (!show.length) W.box.replaceChildren(W.empty); else W.empty.remove();
+    W.box.dataset.n = show.length > 8 ? 'many' : show.length > 3 ? 'mid' : 'few';
+    W.seeded = true;
   }
   const closedBody = () => h('div', { class: 'live2' },
     h('div', { class: 'lv-name reveal', style: { fontSize: '6.4cqw' } }, '모든 발표가 끝났습니다'),
     h('div', { class: 'lv-title reveal' }, '잠시 후 시상이 있습니다'));
 
   function buildBoard() {
-    const rail = h('div', { class: `rail${onSlot ? ' click' : ''}` }), head = h('div', { class: 'rail-h' });
     const body = h('div', { class: 'st-body' }), fl = h('div', { class: 'flash' });
-    const scr = h('div', { class: 'screen xb' }, xbMark('corner-mark'), body, head, rail, fl, xbBand());
-    B = { scr, rail: { box: rail, head, map: new Map(), n: -1 }, body, flash: fl, sub: '', liveKey: '' };
+    const scr = h('div', { class: 'screen xb' }, xbMark('corner-mark'), body, fl, xbBand());
+    B = { scr, body, flash: fl, sub: '', liveKey: '', wall: null };
     mount(root, scr);
   }
 
@@ -123,9 +118,9 @@ export function createStage(root, { onSlot = null } = {}) {
     const st = drawState(S.presenters, S.draw);
     const loaded = !!S.draw && Object.keys(S.presenters || {}).length > 0;
     const ph = S.session?.phase || 'waiting', cur = S.session?.currentPresenterId;
-    const sub = ph === 'closed' ? 'closed' : ph === 'live' && cur && S.presenters?.[cur] ? 'live' : 'lobby';
+    const sub = S.session?.screen === 'qr' ? 'lobby' : ph === 'closed' ? 'closed' : ph === 'live' && cur && S.presenters?.[cur] ? 'live' : 'lobby';
     if (sub !== B.sub) {
-      B.sub = sub; B.liveKey = '';
+      B.sub = sub; B.liveKey = ''; B.wall = null;
       B.body.replaceChildren(sub === 'lobby' ? lobbyBody() : '');
       B.body.className = `st-body ${sub}`;
       B.scr.classList.toggle('lobby', sub === 'lobby');
@@ -138,13 +133,13 @@ export function createStage(root, { onSlot = null } = {}) {
       const p = S.presenters?.[cur] || {};
       const key = sub === 'live' ? `${cur}|${p.name}|${p.title}|${st.by[cur]}|${p.scored}` : 'closed';
       if (key !== B.liveKey) {
-        B.liveKey = key;
+        B.liveKey = key; B.wall = null;
         B.body.replaceChildren(sub === 'live' ? liveBody(S, st) : closedBody());
         B.body.querySelectorAll('.reveal').forEach((el, i) => setTimeout(() => el.classList.add('in'), 80 + i * 160));
       }
+      if (sub === 'live') updateWall(S);
     }
     B.prevBy = loaded ? st.by : null;   // 명단·추첨을 다 받은 뒤부터 새로 뽑힌 것만 알린다 (새로고침 때 옛 추첨이 뜨지 않게)
-    updateRail(S, st);
   }
 
   // ── 입장 전 첫 화면: 타이틀만 ────────────────────────────
@@ -208,8 +203,9 @@ export function createStage(root, { onSlot = null } = {}) {
 
   return {
     update(S) {
-      const ph = S.session?.phase;
-      const want = ph === 'result' && (S.session.reveal || []).length ? 'result' : ph === 'title' ? 'title' : 'board';
+      const ph = S.session?.phase, scr = S.session?.screen;
+      const want = scr === 'title' ? 'title' : scr === 'qr' ? 'board'
+        : ph === 'result' && (S.session.reveal || []).length ? 'result' : ph === 'title' ? 'title' : 'board';
       if (want !== mode) { mode = want; slideKey = ''; if (want === 'board') buildBoard(); if (want === 'title') buildTitle(); }
       if (mode === 'result') renderResult(S); else if (mode === 'board') renderBoard(S);
       ready = true;

@@ -122,6 +122,27 @@
             }
           }
         }
+      },
+      "cheers": {
+        ".read": "auth != null",
+        "$pid": {
+          "$cid": {
+            ".write": "auth != null && (!newData.exists() || (!data.exists() && newData.child('uid').val() === auth.uid && root.child('ev35/session/phase').val() === 'live' && root.child('ev35/session/opened').child($pid).val() === true && root.child('ev35/raters').child(auth.uid).child('selfPresenterId').val() !== $pid))",
+            ".validate": "newData.hasChildren(['uid','text','at'])",
+            "uid": {
+              ".validate": "newData.isString()"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60"
+            },
+            "at": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
       }
     }
   }
