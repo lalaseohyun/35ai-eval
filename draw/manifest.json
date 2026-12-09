@@ -1,0 +1,14 @@
+{
+  "name": "발표 순서 뽑기 · AI 교육과정 성과공유회",
+  "short_name": "순서 뽑기",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#12153a",
+  "theme_color": "#121538",
+  "icons": [
+    { "src": "../assets/draw-icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "../assets/draw-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

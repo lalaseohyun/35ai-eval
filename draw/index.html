@@ -8,6 +8,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#121538">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="순서 뽑기">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="../assets/draw-icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="../css/font-gmarket.css">
 <style>
@@ -31,7 +35,7 @@ body{font-family:var(--body);color:#fff;background:#12153a url(../assets/xb-bg-4
   -webkit-font-smoothing:antialiased;word-break:keep-all;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none}
 
-.k{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.k{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding-top:env(safe-area-inset-top)}
 
 /* 머리: 진행 화면과 같은 1줄 타이틀, 가운데 */
 .k-head{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*.8);padding:calc(var(--u)*1.3) calc(var(--u)*7) calc(var(--u)*.2);text-align:center}
@@ -154,6 +158,8 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none
 /* 관리 (진행 요원) */
 .gear{position:fixed;right:calc(var(--u)*1.2);top:calc(var(--u)*1.2);width:calc(var(--u)*4.4);height:calc(var(--u)*4.4);border-radius:50%;opacity:.35;font-size:calc(var(--u)*2.2);display:grid;place-items:center;z-index:20}
 .gear:active{opacity:.8}
+.fsb{position:fixed;right:calc(var(--u)*6);top:calc(var(--u)*1.2);height:calc(var(--u)*4.4);padding:0 calc(var(--u)*1.2);font-size:calc(var(--u)*1.4);font-weight:600;color:#fff;opacity:.35;z-index:20}
+.fsb:active{opacity:.8}
 .md{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(5,6,26,.7)}
 .md-card{width:min(92vw,560px);background:#171a45;border:1px solid var(--line);border-radius:18px;padding:24px;display:flex;flex-direction:column;gap:12px}
 .md-card h3{font-size:20px;display:flex;align-items:center;gap:10px}
@@ -174,6 +180,7 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none
   .mwrap{flex:1 1 0;min-height:0;height:auto;width:100%;max-width:none;aspect-ratio:auto}
   .go-wrap{max-width:none}
   .pk-names{grid-template-columns:repeat(3,1fr)}
+  .xb-band img{height:calc(var(--u)*2.05)}   /* 오른쪽 아래 숨은 버튼과 겹치지 않게 */
 }
 </style>
 </head>
@@ -256,6 +263,7 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none
 </div>
 
 <button class="gear" id="gear" type="button" aria-label="관리">⚙</button>
+<button class="fsb" id="fs" type="button">전체화면</button>
 <div class="peeks">
   <button class="peek" id="rst" type="button">추첨 초기화</button>
   <button class="peek" id="peek" type="button">결과보기</button>
@@ -767,11 +775,29 @@ async function resetDraw() {
 }
 $('rst').addEventListener('click', () => { closeOrder(); resetDraw(); });
 
+/* ---------- 전체화면: 브라우저 주소창·탭 없이 ---------- */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+const asApp = () => matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const HOME_TIP = '이 브라우저에서는 전체화면 버튼이 동작하지 않아요.\n\nSafari 공유 버튼 → “홈 화면에 추가”를 누른 뒤,\n홈 화면에 생긴 “순서 뽑기” 아이콘으로 열면 처음부터 전체화면으로 열립니다.';
+async function toggleFs() {
+  const de = document.documentElement;
+  try {
+    if (fsEl()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else if (de.requestFullscreen) await de.requestFullscreen({ navigationUI: 'hide' });
+    else if (de.webkitRequestFullscreen) de.webkitRequestFullscreen();
+    else alert(HOME_TIP);
+  } catch { alert(HOME_TIP); }
+}
+function renderFs() { const b = $('fs'); b.hidden = asApp(); b.textContent = fsEl() ? '전체화면 끄기' : '전체화면'; }
+$('fs').addEventListener('click', toggleFs);
+document.addEventListener('fullscreenchange', renderFs);
+document.addEventListener('webkitfullscreenchange', renderFs);
+renderFs();
+
 /* ---------- 관리 (진행 요원) ---------- */
 const lastDrawn = () => Object.entries(st.by).map(([pid, n]) => ({ pid, n, at: D.draw?.at?.[pid] || 0 })).sort((a, b) => b.at - a.at || b.n - a.n)[0];
 function openAdmin() {
   const md = $('md'), last = lastDrawn(), close = () => { md.hidden = true; };
-  const fsOn = !!document.fullscreenElement;
   md.replaceChildren(h('div', { class: 'md-card' },
     h('h3', {}, '관리 (진행 요원용)', h('small', {}, D.online ? '● 연결됨' : '○ 연결 끊김')),
     h('p', {}, '뽑은 번호는 진행 화면의 발표 순서와 같은 데이터입니다. 잘못 뽑았을 때만 쓰세요. 빠진 사람은 진행 화면에서 대신 뽑을 수도 있습니다.'),
@@ -781,7 +807,7 @@ function openAdmin() {
     } }, last ? `마지막 뽑기 취소 — ${nameOf(last.pid)} ${last.n}번` : '마지막 뽑기 취소'),
     h('button', { class: 'mb warn', type: 'button', disabled: !Object.keys(st.by).length, onclick: async () => { await resetDraw(); close(); } }, '처음부터 다시 (전부 지우기)'),
     h('button', { class: 'mb', type: 'button', onclick: () => { SFX.set(!SFX.on); if (SFX.on) SFX.pop(); close(); } }, SFX.on ? '효과음 끄기' : '효과음 켜기'),
-    document.documentElement.requestFullscreen ? h('button', { class: 'mb', type: 'button', onclick: () => { (fsOn ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); close(); } }, fsOn ? '전체 화면 끄기' : '전체 화면') : null,
+    asApp() ? null : h('button', { class: 'mb', type: 'button', onclick: () => { close(); toggleFs(); } }, fsEl() ? '전체화면 끄기' : '전체화면'),
     h('button', { class: 'mb', type: 'button', onclick: () => location.reload() }, '새로고침'),
     h('button', { class: 'mb main', type: 'button', onclick: close }, '닫기')));
   md.hidden = false;
