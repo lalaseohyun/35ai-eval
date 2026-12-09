@@ -249,7 +249,6 @@ function panelView() {
         h('button', { class: 'btn sub', onclick: () => { S.editing = true; render(); } }, '명단 수정'),
         h('button', { class: 'btn sub', onclick: downloadCSV }, 'CSV 내려받기'),
         h('a', { class: 'btn ghost', href: withDemo('../draw/'), target: '_blank' }, '추첨 화면 ↗'),
-        h('a', { class: 'btn ghost', href: withDemo('./?view'), target: '_blank' }, '보기 전용 창 ↗'),
         h('button', { class: 'btn ghost', onclick: fullscreen }, '전체화면 (F)'),
         h('button', { class: 'btn danger', onclick: resetAll }, '전체 초기화'))),
     h('div', { class: 'note', style: { marginTop: '8px' } }, '키: → 다음 (타이틀 → QR 입장 → 1번 발표 → …) · ← 이전 · M 메인 · Q 입장 QR · O 운영 · F 전체화면 · 무대를 누르면 운영 닫힘'));
