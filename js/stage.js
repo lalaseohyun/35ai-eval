@@ -122,12 +122,21 @@ export function createStage(root) {
     for (const [id, el] of W.map) if (!keep.has(id)) { el.remove(); W.map.delete(id); }
     show.forEach(([id, c], i) => {
       let el = W.map.get(id);
-      if (!el) { el = h('div', { class: `ck k${hue(id)}` }, c.text); W.map.set(id, el); if (W.seeded) el.classList.add('new'); }
+      if (!el) {
+        const len = c.text.length;   // 긴 응원은 카드를 넓히고 글자를 조금 작게
+        el = h('div', { class: `ck k${hue(id)}${len > 60 ? ' xl' : len > 30 ? ' lg' : ''}` }, c.text);
+        W.map.set(id, el); if (W.seeded) el.classList.add('new');
+      }
       if (W.box.children[i] !== el) W.box.insertBefore(el, W.box.children[i] || null);
     });
     if (!show.length) W.box.replaceChildren(W.empty); else W.empty.remove();
     W.box.dataset.n = show.length > 8 ? 'many' : show.length > 3 ? 'mid' : 'few';
     W.seeded = true;
+    // 벽 아래로 잘리는 (오래된) 카드는 반만 보이지 않게 숨긴다
+    requestAnimationFrame(() => {
+      const bottom = W.box.getBoundingClientRect().bottom + 1;
+      for (const el of W.box.children) { el.style.visibility = ''; if (el.getBoundingClientRect().bottom > bottom) el.style.visibility = 'hidden'; }
+    });
   }
   const closedBody = () => h('div', { class: 'live2' },
     h('div', { class: 'lv-name reveal', style: { fontSize: '6.4cqw' } }, '모든 발표가 끝났습니다'),
@@ -193,13 +202,13 @@ export function createStage(root) {
           h('div', { class: 'award-meta reveal' }, h('span', { class: 'cnt' }, `${sl.count}명`), prize(sl.prize)))];
       case 'winner': {
         const cm = sl.comments || [];
-        const dense = cm.join('').length > 150 || cm.length > 3;
+        const total = cm.join('').length, dense = total > 150 || cm.length > 3, tight = total > 220;
         return [awardDots(sl.key), h('div', { class: `stage win${dense ? ' dense' : ''}` },
           h('div', { class: 'award-pill' }, sl.label, sl.of > 1 ? h('span', {}, ` ${sl.idx} / ${sl.of}`) : ''),
           h('div', { class: 'winner-row reveal' }, laurel(false), h('div', { class: `winner ${cm.length ? 'with-cmt' : ''}` }, sl.name), laurel(true)),
           projLine(sl.title, 'ptitle reveal'),
           cm.length
-            ? h('div', { class: `cmts ${dense ? 'dense' : ''}` }, cm.map(c => h('div', { class: 'cmt reveal' }, c)))
+            ? h('div', { class: `cmts${dense ? ' dense' : ''}${tight ? ' tight' : ''}` }, cm.map(c => h('div', { class: 'cmt reveal' }, c)))
             : h('div', { class: 'reveal' }, prize(sl.prize)))];
       }
       case 'finale':

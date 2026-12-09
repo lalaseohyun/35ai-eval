@@ -328,6 +328,9 @@ table.agg td b{font-size:13.5px}
 @keyframes ckin{0%{transform:scale(.3);opacity:0}100%{transform:none;opacity:1}}
 .wall[data-n=few] .ck{font-size:2.5cqw;max-width:38cqw;padding:1.5cqw 2.4cqw}
 .wall[data-n=many] .ck{font-size:1.55cqw;padding:.9cqw 1.4cqw}
+.ck.lg{max-width:34cqw}.ck.xl{max-width:42cqw;font-size:1.6cqw}
+.wall[data-n=few] .ck.lg{max-width:46cqw}.wall[data-n=few] .ck.xl{max-width:58cqw;font-size:2.1cqw}
+.wall[data-n=many] .ck.xl{font-size:1.4cqw}
 .wall-empty{align-self:center;margin-top:3cqw;padding:1.8cqw 3.2cqw;border:.18cqw dashed rgba(255,255,255,.35);border-radius:1.4cqw;font-size:2cqw;color:var(--muted);font-weight:700}
 
 /* ③ 빔 — 시상 슬라이드 */
@@ -344,6 +347,7 @@ table.agg td b{font-size:13.5px}
 .cmt{font-size:1.9cqw;line-height:1.4;color:#fff;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-left:.3cqw solid var(--neon-pink);border-radius:.8cqw;padding:.7cqw 1.8cqw;max-width:66cqw;text-align:left}
 .cmt::before{content:"“"}.cmt::after{content:"”"}
 .cmts.dense{gap:.55cqw;margin-top:1.4cqw}.cmts.dense .cmt{font-size:1.45cqw;padding:.45cqw 1.3cqw;max-width:76cqw}
+.cmts.tight .cmt{font-size:1.3cqw;line-height:1.38;max-width:82cqw}
 .stage.win.dense .winner{font-size:6.6cqw}.stage.win.dense .laurel{height:8cqw;width:5cqw}.stage.win.dense .ptitle{margin-top:.3cqw}
 .finale-title{font-size:7cqw;font-weight:900;margin-top:1.5cqw;line-height:1.1}
 .finale{margin-top:2.4cqw;display:flex;flex-direction:column;gap:1.1cqw}

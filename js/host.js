@@ -7,7 +7,7 @@ import { SEED_PRESENTERS, AWARDS, REVEAL_ORDER, ITEMS, EVENT } from './config.js
 import { aggregate, pickWinners, fmt } from './score.js';
 import { h, mount, ball } from './ui.js';
 import { buildRoster, circles, drawState } from './roster.js';
-import { createStage } from './stage.js?v=1209d';
+import { createStage } from './stage.js?v=1209e';
 import { claimSlot, releaseSlot } from './draw.js?v=1209d';
 
 const VIEW = new URLSearchParams(location.search).has('view');

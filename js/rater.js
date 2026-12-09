@@ -152,26 +152,26 @@ function mineView() {
 function cheerBox(pid) {
   const p = S.presenters?.[pid];
   if (!p || pid === S.me?.selfPresenterId) return null;
-  const ta = h('textarea', { class: 'field ch-in', rows: 2, maxLength: 60, placeholder: '응원 메시지를 적어 주세요', value: store.get(K.cheer(pid), '') });
-  const cnt = h('span', { class: 'ch-n' }, `${ta.value.length} / 60`);
+  const ta = h('textarea', { class: 'field ch-in', rows: 3, maxLength: 100, placeholder: '응원 메시지를 적어 주세요', value: store.get(K.cheer(pid), '') });
+  const cnt = h('span', { class: 'ch-n' }, `${ta.value.length} / 100`);
   const sent = h('span', { class: 'ch-sent' });
   const paint = () => { const n = store.get(K.sent(pid), 0); sent.textContent = n ? `보낸 응원 ${n}개` : ''; };
   const btn = h('button', { class: 'btn main ch-send', onclick: () => sendCheer(pid, ta, btn, cnt, paint) }, '보내기');
-  ta.addEventListener('input', () => { store.set(K.cheer(pid), ta.value); cnt.textContent = `${ta.value.length} / 60`; });
+  ta.addEventListener('input', () => { store.set(K.cheer(pid), ta.value); cnt.textContent = `${ta.value.length} / 100`; });
   paint();
   return h('div', { class: 'card cheer' },
     h('div', { class: 'ch-q' }, h('b', {}, p.name), ' 님께 응원 한마디'),
     ta, h('div', { class: 'ch-row' }, cnt, sent), btn);
 }
 async function sendCheer(pid, ta, btn, cnt, paint) {
-  const text = ta.value.replace(/\s+/g, ' ').trim().slice(0, 60);
+  const text = ta.value.replace(/\s+/g, ' ').trim().slice(0, 100);
   if (!text) { ta.focus(); return toast('응원 메시지를 적어 주세요'); }
   btn.disabled = true; btn.textContent = '보내는 중…';
   const cid = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}_${String(S.uid).slice(0, 6)}`;
   const res = await safeWrite(P(`cheers/${pid}/${cid}`), { uid: S.uid, text, at: be.now() });
   btn.disabled = false; btn.textContent = '보내기';
   if (res.ok) {
-    ta.value = ''; store.del(K.cheer(pid)); cnt.textContent = '0 / 60';
+    ta.value = ''; store.del(K.cheer(pid)); cnt.textContent = '0 / 100';
     store.set(K.sent(pid), store.get(K.sent(pid), 0) + 1); paint();
     toast('응원을 보냈어요');
   } else toast(res.error === 'PERMISSION_DENIED' ? '지금은 응원을 보낼 수 없어요' : netMsg(res.error));

@@ -139,7 +139,7 @@
               ".validate": "newData.isString()"
             },
             "text": {
-              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60"
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 100"
             },
             "at": {
               ".validate": "newData.isNumber()"
