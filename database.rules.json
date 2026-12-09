@@ -76,6 +76,12 @@
             ".validate": "newData.isNumber()"
           }
         },
+        "shown": {
+          "$pid": {
+            ".write": "auth != null && (!data.exists() || !newData.exists())",
+            ".validate": "newData.isNumber()"
+          }
+        },
         "$other": {
           ".validate": false
         }

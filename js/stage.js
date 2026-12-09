@@ -21,10 +21,36 @@ export function qrBox(url) {
 }
 
 const WALL_MAX = 12;
+// 추첨 번호는 아이패드에서 캡슐이 열린 뒤(draw/shown)에 빔에 띄운다. 공개 신호가 안 오면 15초 뒤에라도 띄운다
+const HOLD_MS = 15000;
 const hue = id => { let x = 0; for (const ch of String(id)) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return x % 7; };
 
 export function createStage(root) {
   let mode = '', B = null, ready = false, slideKey = '';
+  const seenAt = new Map();
+  let drawSeeded = false, holdT = 0, lastS = null;
+  /** 아직 공개되지 않은 번호를 뺀 추첨 데이터 */
+  function visibleDraw(S) {
+    const d = S.draw || {}, by = d.by || {}, shown = d.shown || {}, now = Date.now();
+    if (!S.draw || !Object.keys(S.presenters || {}).length) return d;
+    for (const pid of [...seenAt.keys()]) if (!by[pid]) seenAt.delete(pid);
+    const hide = new Set();
+    let next = Infinity;
+    for (const pid of Object.keys(by)) {
+      if (!seenAt.has(pid)) seenAt.set(pid, drawSeeded ? now : 0);   // 화면을 연 순간 이미 있던 번호는 바로 보인다
+      if (shown[pid]) continue;
+      const left = seenAt.get(pid) + HOLD_MS - now;
+      if (left > 0) { hide.add(pid); next = Math.min(next, left); }
+    }
+    drawSeeded = true;
+    clearTimeout(holdT);
+    if (next < Infinity) holdT = setTimeout(() => lastS && api.update(lastS), next + 50);
+    if (!hide.size) return d;
+    const slots = {}, fb = {}, fa = {};
+    for (const [n, pid] of Object.entries(d.slots || {})) if (pid && !hide.has(pid)) slots[n] = pid;
+    for (const [pid, n] of Object.entries(by)) if (!hide.has(pid)) { fb[pid] = n; if (d.at?.[pid]) fa[pid] = d.at[pid]; }
+    return { ...d, slots, by: fb, at: fa };
+  }
 
   // ── 대기: QR + 입장 동그라미 ────────────────────────────
   function lobbyBody() {
@@ -115,7 +141,7 @@ export function createStage(root) {
   }
 
   function renderBoard(S) {
-    const st = drawState(S.presenters, S.draw);
+    const st = drawState(S.presenters, S.draw);   // update()에서 공개된 번호만 남긴 draw
     const loaded = !!S.draw && Object.keys(S.presenters || {}).length > 0;
     const ph = S.session?.phase || 'waiting', cur = S.session?.currentPresenterId;
     const sub = S.session?.screen === 'qr' ? 'lobby' : ph === 'closed' ? 'closed' : ph === 'live' && cur && S.presenters?.[cur] ? 'live' : 'lobby';
@@ -201,8 +227,10 @@ export function createStage(root) {
     els.forEach((el, i) => setTimeout(() => el.classList.add('in'), t0 + i * gap));
   }
 
-  return {
-    update(S) {
+  const api = {
+    update(S0) {
+      lastS = S0;
+      const S = { ...S0, draw: visibleDraw(S0) };
       const ph = S.session?.phase, scr = S.session?.screen;
       const want = scr === 'title' ? 'title' : scr === 'qr' ? 'board'
         : ph === 'result' && (S.session.reveal || []).length ? 'result' : ph === 'title' ? 'title' : 'board';
@@ -211,4 +239,5 @@ export function createStage(root) {
       ready = true;
     }
   };
+  return api;
 }

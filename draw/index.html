@@ -280,7 +280,7 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:0;background:none
 <script type="module">
 import { init, safeWrite, onConnection, P, DEMO } from '../js/db.js';
 import { drawState } from '../js/roster.js';
-import { claimSlot, releaseSlot } from '../js/draw.js';
+import { claimSlot, releaseSlot, markShown } from '../js/draw.js?v=1209d';
 import { h, ball } from '../js/ui.js';
 
 const $ = id => document.getElementById(id);
@@ -740,7 +740,7 @@ function showReveal(pid, n) {
   SFX.whoosh();
   void rv.offsetWidth; rv.classList.add('show');
   setTimeout(() => { cap.classList.add('wob'); SFX.rattle(); }, 800);                  // 캡슐이 들썩들썩
-  setTimeout(() => { rv.classList.add('open'); confetti(cv, c); SFX.tada(); }, 1400);  // 짜잔! 열린다
+  setTimeout(() => { rv.classList.add('open'); confetti(cv, c); SFX.tada(); markShown(pid); }, 1400);  // 짜잔! 열린다 → 이때 빔에도 뜬다
   rv.onclick = () => closeReveal();
   clearTimeout(rvT); rvT = setTimeout(closeReveal, 11000);
 }
@@ -761,7 +761,7 @@ async function resetDraw() {
   if (!confirm(`발표 순서 추첨을 모두 지우고 처음부터 다시 할까요?\n뽑은 ${n}명의 번호가 지워지고, 진행 화면의 발표 순서도 비워집니다.`)) return;
   const patch = {};
   for (let k = 1; k <= st.N; k++) patch[`slots/${k}`] = null;
-  for (const pid of new Set([...Object.keys(D.presenters || {}), ...Object.keys(st.by)])) { patch[`by/${pid}`] = null; patch[`at/${pid}`] = null; }
+  for (const pid of new Set([...Object.keys(D.presenters || {}), ...Object.keys(st.by)])) { patch[`by/${pid}`] = null; patch[`at/${pid}`] = null; patch[`shown/${pid}`] = null; }
   const r = await safeWrite(P('draw'), patch, { mode: 'update', verify: false });
   if (!r.ok) alert(`실패: ${r.error}`);
 }

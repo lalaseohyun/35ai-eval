@@ -7,8 +7,8 @@ import { SEED_PRESENTERS, AWARDS, REVEAL_ORDER, ITEMS, EVENT } from './config.js
 import { aggregate, pickWinners, fmt } from './score.js';
 import { h, mount, ball } from './ui.js';
 import { buildRoster, circles, drawState } from './roster.js';
-import { createStage } from './stage.js';
-import { claimSlot, releaseSlot } from './draw.js';
+import { createStage } from './stage.js?v=1209d';
+import { claimSlot, releaseSlot } from './draw.js?v=1209d';
 
 const VIEW = new URLSearchParams(location.search).has('view');
 const app = document.getElementById('app');
@@ -94,14 +94,14 @@ const hideCheer = (pid, id) => write(`cheers/${pid}/${id}`, null);
 
 // ── 발표 순서 (입구 아이패드 /draw/ 에서 뽑는다. 여기서는 빠진 사람만 대신 처리) ──
 async function drawFor(pid, n = null) {
-  const r = await claimSlot(pid, S.presenters, n);
+  const r = await claimSlot(pid, S.presenters, n, { show: true });
   if (!r.ok) toast(r.error === 'TAKEN' ? '그 번호는 이미 찼습니다' : r.error === 'FULL' ? '남은 번호가 없습니다' : `실패: ${r.error}`);
   else toast(`${S.presenters[pid].name} → ${r.n}번`);
 }
 async function drawRest() {
   const rest = DS().undrawn;
   if (!rest.length || !confirm(`아직 안 뽑은 ${rest.length}명을 남은 번호에 무작위로 넣을까요?\n${rest.map(p => S.presenters[p].name).join(', ')}`)) return;
-  for (const pid of rest) { const r = await claimSlot(pid, S.presenters); if (!r.ok) return toast(`실패: ${r.error}`); }
+  for (const pid of rest) { const r = await claimSlot(pid, S.presenters, null, { show: true }); if (!r.ok) return toast(`실패: ${r.error}`); }
   toast('모두 넣었습니다');
 }
 async function unDraw(pid) {
@@ -112,7 +112,7 @@ async function resetDraw() {
   if (!confirm('발표 순서 추첨을 모두 지울까요? 아이패드 추첨통에 공이 전부 다시 들어갑니다.')) return;
   const st = DS(), patch = {};
   for (let n = 1; n <= st.N; n++) patch[`slots/${n}`] = null;
-  for (const pid of Object.keys(S.presenters || {})) { patch[`by/${pid}`] = null; patch[`at/${pid}`] = null; }
+  for (const pid of Object.keys(S.presenters || {})) { patch[`by/${pid}`] = null; patch[`at/${pid}`] = null; patch[`shown/${pid}`] = null; }
   const r = await safeWrite(P('draw'), patch, { mode: 'update', verify: false });
   if (!r.ok) toast(`실패: ${r.error}`);
 }
@@ -198,7 +198,7 @@ async function resetAll() {
   for (const uid of Object.keys(S.presence || {})) patch[`presence/${uid}`] = null;
   for (const [pid, m] of Object.entries(S.cheers || {})) for (const id of Object.keys(m || {})) patch[`cheers/${pid}/${id}`] = null;
   for (let n = 1; n <= DS().N; n++) patch[`draw/slots/${n}`] = null;
-  for (const pid of Object.keys(S.presenters || {})) { patch[`draw/by/${pid}`] = null; patch[`draw/at/${pid}`] = null; }
+  for (const pid of Object.keys(S.presenters || {})) { patch[`draw/by/${pid}`] = null; patch[`draw/at/${pid}`] = null; patch[`draw/shown/${pid}`] = null; }
   const res = await safeWrite(P(''), patch, { mode: 'update', verify: false });
   if (!res.ok) return toast(`초기화 실패: ${res.error}`);
   S.awards = null; S.overrides = {}; S.cmtSel = {};
