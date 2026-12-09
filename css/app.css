@@ -384,13 +384,28 @@ table.agg td b{font-size:13.5px}
 .ttl-main .ttl{width:82cqw;height:auto}
 .ttl-when{display:flex;align-items:center;gap:1.4cqw;margin-top:1.2cqw;font-size:2.1cqw;font-weight:700;color:#fff;text-shadow:0 .2cqw 1.2cqw rgba(10,8,40,.6)}
 .ttl-when::before,.ttl-when::after{content:"";width:2.8cqw;height:.3cqw;background:var(--neon-pink)}
-/* 메인 + 발표 순서 14칸 */
+/* 메인 + 발표 순서 (추첨이 시작되면) — 두 줄 목록: 번호 · 이름 · 프로젝트명 */
 .tb{display:none}
-.ttl-sc.wd .ttl-main{gap:1.2cqw}
-.ttl-sc.wd .ttl-main .kick{height:2.7cqw}
-.ttl-sc.wd .ttl-main .ttl{width:62cqw}
-.ttl-sc.wd .ttl-when{margin-top:.1cqw;font-size:1.7cqw}
-.ttl-sc.wd .tb{display:flex;flex-direction:column;gap:1cqw;width:100%;max-width:88cqw;margin-top:1.8cqw}
+.ttl-main.swap{animation:ttlSwap .9s ease both}
+@keyframes ttlSwap{0%{opacity:0;transform:scale(.97)}100%{opacity:1;transform:none}}
+.ttl-sc.wd .ttl-main{justify-content:flex-start;gap:.8cqw;padding:2.6cqw 5cqw 1.8cqw}
+.ttl-sc.wd .ttl-main .kick{height:2.2cqw}
+.ttl-sc.wd .ttl-main .ttl{width:50cqw}
+.ttl-sc.wd .ttl-when{margin-top:.1cqw;font-size:1.5cqw}
+.ttl-sc.wd .tb{display:flex;flex-direction:column;gap:.9cqw;width:100%;max-width:90cqw;flex:1;min-height:0;margin-top:1.2cqw}
+.or-grid{flex:1;min-height:0;display:grid;grid-auto-flow:column;grid-template-rows:repeat(var(--rows,7),minmax(0,1fr));grid-template-columns:repeat(2,minmax(0,1fr));gap:.6cqw 1.6cqw}
+.or{display:flex;align-items:center;gap:1.2cqw;min-width:0;min-height:0;padding:0 1.4cqw 0 .8cqw;border-radius:.9cqw;border:1px dashed rgba(255,255,255,.26);background:rgba(14,16,48,.3)}
+.or.on{border:1px solid rgba(255,255,255,.3);background:rgba(14,16,48,.72);-webkit-backdrop-filter:blur(.5cqw);backdrop-filter:blur(.5cqw)}
+.or .no{display:grid;place-items:center;width:3.1cqw;height:3.1cqw;flex:none}
+.or .no .ball{font-size:3.1cqw}
+.or .no i{font-style:normal;font-family:var(--display);font-weight:700;font-size:1.6cqw;color:rgba(255,255,255,.42)}
+.or .tx{display:flex;flex-direction:column;justify-content:center;gap:.15cqw;min-width:0}
+.or .nm{font-size:1.7cqw;font-weight:800;color:#fff;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.or .pt{font-size:1.15cqw;font-weight:700;color:#fff;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.or .nm:empty,.or .pt:empty{display:none}
+.or.new{animation:tsGlow .8s 2.3s both}
+.or.new .no,.or.new .tx{animation:tsIn .75s 2.3s both}
+.or.new .tx{transform-origin:left center}
 .tb-h{display:flex;align-items:center;gap:.9cqw;font-size:1.7cqw;font-weight:800;color:#fff}
 .tb-h::before{content:"";width:2cqw;height:.3cqw;background:var(--neon-pink)}
 .tb-h span{color:rgba(255,255,255,.6);font-weight:600}
@@ -406,6 +421,18 @@ table.agg td b{font-size:13.5px}
 .ts.new .no,.ts.new .nm{animation:tsIn .75s 2.3s both}
 @keyframes tsIn{0%{opacity:0;transform:scale(.4)}60%{opacity:1;transform:scale(1.15)}100%{opacity:1;transform:none}}
 @keyframes tsGlow{0%{box-shadow:none}100%{box-shadow:0 0 0 .2cqw #fff,0 0 2cqw rgba(228,0,127,.8)}}
+
+/* ③ 심사기준 — 4항목 카드 (위 색 막대는 X배너 AI 막대 색) */
+.rl-wrap{position:absolute;left:4.5cqw;right:4.5cqw;top:3.4cqw;bottom:6.6cqw;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.rl-h{font-family:var(--display);font-weight:700;font-size:5cqw;line-height:1.15;color:#fff;text-shadow:0 .4cqw 2.4cqw rgba(10,8,40,.55)}
+.rl-sub{display:flex;align-items:center;gap:1.2cqw;margin-top:1cqw;font-size:1.7cqw;font-weight:700;color:var(--muted)}
+.rl-sub::before,.rl-sub::after{content:"";width:2.4cqw;height:.3cqw;background:var(--neon-pink)}
+.rl-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.6cqw;width:100%;margin-top:3cqw}
+.rl-card{--c:#5B2E9E;display:flex;flex-direction:column;gap:1cqw;min-width:0;padding:2cqw 1.9cqw 2.3cqw;border-radius:1.2cqw;background:rgba(14,16,48,.68);-webkit-backdrop-filter:blur(.6cqw);backdrop-filter:blur(.6cqw);border:1px solid rgba(255,255,255,.18);border-top:.5cqw solid var(--c);box-shadow:0 .8cqw 2.4cqw rgba(10,8,40,.35)}
+.rl-card.c0{--c:#7B34AE}.rl-card.c1{--c:#C9349A}.rl-card.c2{--c:#E4007F}.rl-card.c3{--c:#EE7F45}
+.rl-no{font-family:var(--display);font-weight:700;font-size:1.7cqw;color:var(--c);filter:brightness(1.35)}
+.rl-card b{font-family:var(--display);font-weight:700;font-size:2.6cqw;line-height:1.2;color:#fff;white-space:nowrap}
+.rl-card p{margin:0;font-size:1.5cqw;font-weight:600;line-height:1.55;color:rgba(255,255,255,.88);word-break:keep-all}
 
 /* ③ 시상 슬라이드 — X배너 톤 */
 .screen.aw .stage{padding:8.5cqw 6cqw 7cqw}

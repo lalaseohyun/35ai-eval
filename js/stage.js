@@ -2,9 +2,10 @@
 //   대기: 왼쪽 큰 QR · 오른쪽 입장한 사람 동그라미 (발표 순서는 이름 옆 번호 공)
 //   발표: 지금 발표자 + 응원 한마디 카드 벽 (멘티미터 open ended 처럼 들어오는 대로 뜬다) + 오른쪽 위 평가 제출 인원
 //   시상: 상 소개 → 수상자 한 명씩 + 응원·피드백
-//   메인(타이틀): 행사 제목 + 발표 순서 14칸 (아이패드에서 뽑은 번호가 채워진다)
-//   session.screen = 'title' | 'qr' 이면 진행 상태와 상관없이 그 화면을 잠깐 띄운다 (운영 중 메인·QR 보기)
-import { EVENT, REVEAL_ORDER } from './config.js';
+//   메인(타이틀): 행사 제목만. 아이패드에서 누가 뽑기 시작하면 발표 순서 14칸(이름 · 프로젝트명)이 함께 뜬다
+//   심사기준: 채점 4항목과 설명
+//   session.screen = 'title' | 'rules' | 'qr' 이면 진행 상태와 상관없이 그 화면을 잠깐 띄운다 (운영 중 메인·심사기준·QR 보기)
+import { EVENT, REVEAL_ORDER, ITEMS } from './config.js';
 import { h, mount, laurel, ball, xbMark, xbBand, projLine } from './ui.js';
 import { buildRoster, circles, drawState } from './roster.js';
 
@@ -214,44 +215,67 @@ export function createStage(root) {
     B.prevBy = loaded ? st.by : null;   // 명단·추첨을 다 받은 뒤부터 새로 뽑힌 것만 알린다 (새로고침 때 옛 추첨이 뜨지 않게)
   }
 
-  // ── 메인 화면: 타이틀 + 발표 순서 14칸 ─────────────────────
+  // ── 메인 화면: 타이틀 → (추첨이 시작되면) 타이틀 + 발표 순서 ─────
   function buildTitle() {
-    const grid = h('div', { class: 'tb-grid' }), cnt = h('span'), fl = h('div', { class: 'flash' });
-    const scr = h('div', { class: 'screen xb ttl-sc' },
-      h('div', { class: 'ttl-main' },
-        img('xb-kicker-1line.png', 'kick', '2026 군-학 연계교육(후반기)'),
-        img('xb-title-1line.png', 'ttl', 'AI 교육과정 성과공유회'),
-        h('div', { class: 'ttl-when' }, `${EVENT.when} · ${EVENT.place}`),
-        h('div', { class: 'tb' }, h('div', { class: 'tb-h' }, '발표 순서', cnt), grid)),
-      fl, xbBand());
-    B = { scr, flash: fl, tb: { grid, cnt, map: new Map() }, prevBy: null };
+    const grid = h('div', { class: 'or-grid' }), cnt = h('span'), fl = h('div', { class: 'flash' });
+    const main = h('div', { class: 'ttl-main' },
+      img('xb-kicker-1line.png', 'kick', '2026 군-학 연계교육(후반기)'),
+      img('xb-title-1line.png', 'ttl', 'AI 교육과정 성과공유회'),
+      h('div', { class: 'ttl-when' }, `${EVENT.when} · ${EVENT.place}`),
+      h('div', { class: 'tb' }, h('div', { class: 'tb-h' }, '발표 순서', cnt), grid));
+    const scr = h('div', { class: 'screen xb ttl-sc' }, main, fl, xbBand());
+    B = { scr, main, flash: fl, tb: { grid, cnt, map: new Map() }, prevBy: null, wd: null };
     mount(root, scr);
   }
   function renderTitle(S) {
     const st = drawState(S.presenters, S.draw), T = B.tb;
     const loaded = !!S.draw && Object.keys(S.presenters || {}).length > 0;
+    // 아이패드에서 첫 사람이 [뽑기]를 누르는 순간 발표 순서판이 나타난다 (번호는 캡슐이 열리고 4.5초 뒤)
+    const wd = !!S.drawStarted && st.N > 0;
+    if (wd !== B.wd) {
+      B.scr.classList.toggle('wd', wd);
+      if (B.wd !== null && ready) { B.main.classList.remove('swap'); void B.main.offsetWidth; B.main.classList.add('swap'); }
+      B.wd = wd;
+    }
     const fresh = ready && B.prevBy && loaded ? Object.keys(st.by).filter(pid => !B.prevBy[pid]) : [];
     for (const pid of fresh) flash(st.by[pid], S.presenters?.[pid]);   // 가운데 크게 → 사라지면서 칸이 채워진다
     const newN = fresh.length ? st.by[fresh[fresh.length - 1]] : null;
-    B.scr.classList.toggle('wd', st.N > 0);
-    T.grid.style.setProperty('--cols', st.N > 8 ? Math.ceil(st.N / 2) : Math.max(1, st.N));
+    T.grid.style.setProperty('--rows', Math.max(1, Math.ceil(st.N / 2)));   // 두 줄: 왼쪽 1~7, 오른쪽 8~14
     st.slots.forEach((s, i) => {
       let el = T.map.get(s.n);
-      if (!el) { el = h('div', { class: 'ts' }, h('span', { class: 'no' }), h('span', { class: 'nm' })); T.map.set(s.n, el); }
-      const name = s.pid ? S.presenters?.[s.pid]?.name || '' : '';
-      if (el.dataset.k !== `${s.pid || ''}|${name}`) {
-        el.dataset.k = `${s.pid || ''}|${name}`;
+      if (!el) { el = h('div', { class: 'or' }, h('span', { class: 'no' }), h('span', { class: 'tx' }, h('b', { class: 'nm' }), h('span', { class: 'pt' }))); T.map.set(s.n, el); }
+      const p = s.pid ? S.presenters?.[s.pid] : null, name = p?.name || '', title = p?.title || '';
+      const k = `${s.pid || ''}|${name}|${title}`;
+      if (el.dataset.k !== k) {
+        el.dataset.k = k;
         el.querySelector('.no').replaceChildren(s.pid ? ball(s.n) : h('i', {}, String(s.n)));
         el.querySelector('.nm').textContent = name;
+        el.querySelector('.pt').replaceChildren(...(title ? [h('span', { class: 'pj' }, '프로젝트명 : '), title] : []));
         el.classList.toggle('on', !!s.pid);
         if (!s.pid) el.classList.remove('new');
       }
-      if (s.n === newN) { T.grid.querySelectorAll('.ts.new').forEach(x => x.classList.remove('new')); void el.offsetWidth; el.classList.add('new'); }
+      if (s.n === newN) { T.grid.querySelectorAll('.or.new').forEach(x => x.classList.remove('new')); void el.offsetWidth; el.classList.add('new'); }
       if (T.grid.children[i] !== el) T.grid.insertBefore(el, T.grid.children[i] || null);
     });
     for (const [n, el] of T.map) if (n > st.N) { el.remove(); T.map.delete(n); }
     T.cnt.textContent = st.N ? ` · ${Object.keys(st.by).length} / ${st.N}` : '';
     B.prevBy = loaded ? st.by : null;
+  }
+
+  // ── 심사기준: 채점 4항목 (문구는 config ITEMS 그대로) ────────
+  function buildRules() {
+    const scr = h('div', { class: 'screen xb rules-sc' }, xbMark('corner-mark'),
+      h('div', { class: 'rl-wrap' },
+        h('div', { class: 'rl-h reveal' }, '심사기준'),
+        h('div', { class: 'rl-sub reveal' }, '휴대폰으로 항목마다 1 ~ 10점'),
+        h('div', { class: 'rl-grid' }, ITEMS.map((it, i) => h('div', { class: `rl-card c${i} reveal` },
+          h('span', { class: 'rl-no' }, String(i + 1).padStart(2, '0')),
+          h('b', {}, it.label),
+          h('p', {}, it.desc))))),
+      xbBand());
+    B = { scr };
+    mount(root, scr);
+    scr.querySelectorAll('.reveal').forEach((el, i) => setTimeout(() => el.classList.add('in'), 80 + i * 150));
   }
 
   // ── 시상 슬라이드 ───────────────────────────────────────
@@ -306,12 +330,12 @@ export function createStage(root) {
   const api = {
     update(S0) {
       lastS = S0;
-      const S = { ...S0, draw: visibleDraw(S0) };
+      const S = { ...S0, draw: visibleDraw(S0), drawStarted: Object.keys(S0.draw?.by || {}).length > 0 };
       const ph = S.session?.phase, scr = S.session?.screen;
-      const want = scr === 'title' ? 'title' : scr === 'qr' ? 'board'
-        : ph === 'result' && (S.session.reveal || []).length ? 'result' : ph === 'title' ? 'title' : 'board';
-      if (want !== mode) { mode = want; slideKey = ''; if (want === 'board') buildBoard(); if (want === 'title') buildTitle(); }
-      if (mode === 'result') renderResult(S); else if (mode === 'board') renderBoard(S); else renderTitle(S);
+      const want = scr === 'title' ? 'title' : scr === 'rules' ? 'rules' : scr === 'qr' ? 'board'
+        : ph === 'result' && (S.session.reveal || []).length ? 'result' : ph === 'title' ? 'title' : ph === 'rules' ? 'rules' : 'board';
+      if (want !== mode) { mode = want; slideKey = ''; if (want === 'board') buildBoard(); if (want === 'title') buildTitle(); if (want === 'rules') buildRules(); }
+      if (mode === 'result') renderResult(S); else if (mode === 'board') renderBoard(S); else if (mode === 'title') renderTitle(S);
       ready = true;
     }
   };

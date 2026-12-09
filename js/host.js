@@ -1,13 +1,13 @@
 // host.js — ② 진행자 + 빔 한 화면. 노트북을 빔에 연결하고 이 화면을 띄운다.
 //   무대(16:9)가 화면 전체. [운영] 패널의 발표 순서에서 이름을 누르거나 → 키를 누르면 그 발표가 시작되고 모든 휴대폰에 채점표가 열린다.
-//   오른쪽 아래 버튼: 메인 / QR / 운영 / 결과발표. 운영 패널이 열려 있을 때 무대를 누르면 닫힌다.
+//   오른쪽 아래 버튼: 메인 / 심사기준 / QR / 운영 / 결과발표. 운영 패널이 열려 있을 때 무대를 누르면 닫힌다.
 //   ?view 를 붙이면 조작 없는 보기 전용 (다른 모니터용)
 import { init, safeWrite, onConnection, P, DEMO, withDemo } from './db.js';
 import { SEED_PRESENTERS, AWARDS, REVEAL_ORDER, ITEMS, EVENT } from './config.js';
 import { aggregate, pickWinners, fmt } from './score.js';
 import { h, mount, ball } from './ui.js';
 import { buildRoster, circles, drawState } from './roster.js';
-import { createStage } from './stage.js?v=1209h';
+import { createStage } from './stage.js?v=1209j';
 import { claimSlot, releaseSlot } from './draw.js?v=1209d';
 
 const VIEW = new URLSearchParams(location.search).has('view');
@@ -30,10 +30,12 @@ const expectedFor = pid => Object.values(S.raters || {}).filter(r => r?.name && 
 // 집계·시상은 뽑은 발표 순서를 순서로 쓴다 (같은 상 안 공개 순서 · 동점 기본 순서)
 // 응원 한마디 (멘티미터 open ended): 들어온 순서대로 [id, {uid,text,at}]
 const cheerList = pid => Object.entries(S.cheers?.[pid] || {}).filter(([, c]) => c?.text).sort((a, b) => (a[1].at || 0) - (b[1].at || 0) || (a[0] < b[0] ? -1 : 1));
-// 지금 빔에 보이는 것: title | qr | live | result  (session.screen 이 있으면 그게 먼저)
+// 발표 전 단계: 메인 → 심사기준 → QR 입장
+const PRE = ['title', 'rules', 'waiting'];
+// 지금 빔에 보이는 것: title | rules | qr | live | result  (session.screen 이 있으면 그게 먼저)
 const beam = () => {
-  const sc = S.session?.screen, ph = phaseOf();
-  return sc === 'title' || (!sc && ph === 'title') ? 'title' : sc === 'qr' || (!sc && ph === 'waiting') ? 'qr' : ph === 'result' ? 'result' : 'live';
+  const sc = S.session?.screen, ph = phaseOf(), v = sc || (ph === 'waiting' ? 'qr' : ph);
+  return v === 'title' || v === 'rules' || v === 'qr' ? v : ph === 'result' ? 'result' : 'live';
 };
 const presOrdered = () => { const by = DS().by; return Object.fromEntries(Object.entries(S.presenters || {}).map(([pid, p]) => [pid, { ...p, order: by[pid] ?? 100 + (p.order ?? 0) }])); };
 
@@ -77,19 +79,14 @@ async function endAll() {
 }
 const reopen = () => setSession({ phase: 'live', screen: null });
 const toWaiting = () => setSession({ phase: 'waiting', currentPresenterId: null, screen: null });
-// 입장 전 첫 화면: 타이틀만 (QR·입장자 없음). 휴대폰 입장은 이때도 된다.
+// 입장 전 첫 화면: 타이틀만 (추첨이 시작되면 발표 순서가 함께 뜬다). 휴대폰 입장은 이때도 된다.
 const toTitle = () => setSession({ phase: 'title', currentPresenterId: null, screen: null });
-// [메인] [QR]: 발표 전에는 그 단계로 가고, 발표·시상 중에는 진행 상태는 그대로 두고 빔에만 잠깐 띄운다 (한 번 더 누르면 원래 화면)
-function showMain() {
-  const ph = phaseOf();
-  if (ph === 'title' || ph === 'waiting') return toTitle();
-  setSession({ screen: S.session?.screen === 'title' ? null : 'title' });
-}
-function showQR() {
-  const ph = phaseOf();
-  if (ph === 'title' || ph === 'waiting') return toWaiting();
-  setSession({ screen: S.session?.screen === 'qr' ? null : 'qr' });
-}
+const toRules = () => setSession({ phase: 'rules', currentPresenterId: null, screen: null });
+// [메인] [심사기준] [QR]: 발표 전에는 그 단계로 가고, 발표·시상 중에는 진행 상태는 그대로 두고 빔에만 잠깐 띄운다 (한 번 더 누르면 원래 화면)
+const peek = (sc, go) => { if (PRE.includes(phaseOf())) return go(); setSession({ screen: S.session?.screen === sc ? null : sc }); };
+const showMain = () => peek('title', toTitle);
+const showRules = () => peek('rules', toRules);
+const showQR = () => peek('qr', toWaiting);
 // [결과발표]: 시상 중이면 시상 화면으로 돌아오고, 아니면 수상자를 산출해 바로 시상을 시작한다
 function goResult() {
   if (phaseOf() === 'result') { if (S.session?.screen) setSession({ screen: null }); return; }
@@ -240,6 +237,7 @@ function dock() {
   const b = beam();
   return h('div', { class: 'dock' },
     h('button', { class: `dk${b === 'title' ? ' on' : ''}`, title: '메인 타이틀 화면 (M)', onclick: showMain }, '메인'),
+    h('button', { class: `dk${b === 'rules' ? ' on' : ''}`, title: '심사기준 화면 (C)', onclick: showRules }, '심사기준'),
     h('button', { class: `dk${b === 'qr' ? ' on' : ''}`, title: '입장 QR 화면 (Q)', onclick: showQR }, 'QR'),
     h('button', { class: `dk${S.panel ? ' on' : ''}`, title: '운영 패널 (O)', onclick: togglePanel }, '운영'),
     endBtn(),
@@ -249,7 +247,7 @@ function dock() {
 }
 
 // ── 운영 패널 ─────────────────────────────────────────────
-const PH = { title: '타이틀', waiting: '입장·추첨', live: '발표 중', closed: '발표 종료', result: '시상' };
+const PH = { title: '타이틀', rules: '심사기준', waiting: '입장·추첨', live: '발표 중', closed: '발표 종료', result: '시상' };
 
 function panelView() {
   const ph = phaseOf();
@@ -267,7 +265,7 @@ function panelView() {
         h('a', { class: 'btn ghost', href: withDemo('../draw/'), target: '_blank' }, '추첨 화면 ↗'),
         h('button', { class: 'btn ghost', onclick: fullscreen }, '전체화면 (F)'),
         h('button', { class: 'btn danger', onclick: resetAll }, '전체 초기화'))),
-    h('div', { class: 'note', style: { marginTop: '8px' } }, '키: → 다음 (타이틀 → QR 입장 → 1번 발표 → …) · ← 이전 · M 메인 · Q 입장 QR · O 운영 · F 전체화면 · 무대를 누르면 운영 닫힘'));
+    h('div', { class: 'note', style: { marginTop: '8px' } }, '키: → 다음 (메인 → 심사기준 → QR 입장 → 1번 발표 → …) · ← 이전 · M 메인 · C 심사기준 · Q 입장 QR · O 운영 · F 전체화면 · 무대를 누르면 운영 닫힘'));
 }
 
 function progressSection() {
@@ -280,7 +278,8 @@ function progressSection() {
       h('div', {}, h('span', { class: 'k' }, `${p.name} 제출`), h('b', {}, String(n)), h('small', {}, ` / ${exp}명`)),
       h('div', { class: 'prog' }, h('i', { style: { width: `${exp ? Math.min(100, n / exp * 100) : 0}%` } }))));
   } else if (ph === 'live' && p) nodes.push(h('div', { class: 'note' }, `${p.name} 님 — 평가 제외 발표 (휴대폰에는 “채점하지 않습니다”)`));
-  else if (ph === 'title') nodes.push(h('div', { class: 'note' }, '지금 빔에는 타이틀만 보입니다. 휴대폰 입장은 지금도 됩니다. 입장을 받을 때 오른쪽 아래 [QR]을 누르세요 (→ 키).'));
+  else if (ph === 'title') nodes.push(h('div', { class: 'note' }, '지금 빔에는 메인 타이틀이 보입니다. 아이패드에서 추첨이 시작되면 발표 순서(이름 · 프로젝트명)가 함께 뜹니다. 다음은 [심사기준] (→ 키).'));
+  else if (ph === 'rules') nodes.push(h('div', { class: 'note' }, '지금 빔에는 심사기준이 보입니다. 입장을 받을 때 오른쪽 아래 [QR]을 누르세요 (→ 키).'));
   else if (ph === 'waiting') nodes.push(h('div', { class: 'note' }, '아래 “발표 순서”에서 첫 발표자 이름을 누르면 시작합니다 (→ 키는 1번부터). 채점 열기·마감 버튼은 없습니다.'));
   else if (ph === 'closed') nodes.push(h('div', { class: 'note' }, '모든 채점이 닫혔습니다. 아래 “수상자 산출” → 동점 정리 → “응원·피드백 고르기” → “시상 시작”.'));
   nodes.push(board(scoring));
@@ -491,14 +490,18 @@ function onKey(e) {
   if (k === 'o' || k === 'O' || k === 'ㅐ') return togglePanel();
   if (k === 'q' || k === 'Q' || k === 'ㅂ') return showQR();
   if (k === 'm' || k === 'M' || k === 'ㅡ') return showMain();
+  if (k === 'c' || k === 'C' || k === 'ㅊ') return showRules();
   if (k === 'Escape') { if (S.panel) { S.panel = false; return render(); } if (S.session?.screen) setSession({ screen: null }); return; }
   if (ph === 'result') {
     if (['ArrowRight', 'PageDown', ' '].includes(k)) { e.preventDefault(); stepResult(1); }
     if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); stepResult(-1); }
   } else if (ph === 'title') {
+    if (['ArrowRight', 'PageDown', ' '].includes(k)) { e.preventDefault(); toRules(); }
+  } else if (ph === 'rules') {
+    if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); toTitle(); }
     if (['ArrowRight', 'PageDown', ' '].includes(k)) { e.preventDefault(); toWaiting(); }
   } else if (ph === 'waiting') {
-    if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); toTitle(); }
+    if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); toRules(); }
     if (['ArrowRight', 'PageDown'].includes(k)) { e.preventDefault(); stepPresenter(1); }
   } else if (ph === 'live') {
     // 발표 넘기기는 실수 방지로 Space 제외 (무선 포인터는 PageDown/PageUp)
